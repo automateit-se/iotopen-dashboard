@@ -72,3 +72,20 @@ test('a week of history on the scale', () => {
   assert.ok(span.lo < 16 && span.hi > 30);
   assert.equal(scaleSpan({ critLow: '', warnLow: '', warnHigh: '', critHigh: '' }, null, null), null);
 });
+
+test('setpoints are told apart, a device lists the measured value and the setpoint first', async () => {
+  const { isSetpoint, limitsOrder, changedLimits } = await import('../src/lib/limitsForm.js');
+  const cur = { id: 1, type: 'temperature', meta: { name: 'Hall Temperatur', topic_read: 'obj/ha/climate/hall/current' } };
+  const tgt = { id: 2, type: 'temperature', meta: { name: 'Hall Börvärde', topic_read: 'obj/ha/climate/hall/target' } };
+  const mode = { id: 3, type: 'mode', meta: { name: 'Hall Läge', topic_read: 'obj/ha/climate/hall/mode' } };
+  const level = { id: 4, type: 'dimmer', meta: { name: 'Nivå', topic_read: 'obj/x', 'dashboard.widget': 'number' } };
+  const sp = { id: 5, type: 'setpoint_temperature', meta: { name: 'X', topic_read: 'obj/y' } };
+  assert.equal(isSetpoint(cur), false);
+  assert.equal(isSetpoint(mode), false);
+  for (const f of [tgt, level, sp, { id: 6, meta: { name: 'Börvärde kök', topic_read: 'obj/z' } }]) assert.equal(isSetpoint(f), true, f.meta.name);
+  assert.deepEqual(limitsOrder([mode, tgt, cur]).map((f) => f.id), [1, 2, 3]);
+  // only what changed is written; an emptied field removes the limits
+  const withLimits = { ...tgt, meta: { ...tgt.meta, 'dashboard.limits': '-w<18' } };
+  assert.deepEqual(changedLimits([cur, withLimits, mode], { 1: '-w<18 ', 2: '', 3: '' }).map(([f, s]) => [f.id, s]), [[1, '-w<18'], [2, '']]);
+  assert.deepEqual(changedLimits([cur], {}), []);
+});

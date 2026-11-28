@@ -145,3 +145,34 @@ export function scaleSpan(r, current, hist) {
   const pad = (hi - lo) * 0.12;
   return { lo: lo - pad, hi: hi + pad };
 }
+
+/**
+ * Whether a function is a setpoint (what something should be, not what it is): a thermostat's target, a function
+ * of a type or topic with setpoint / target, a "Börvärde / nivå" widget, or a name with Börvärde / setpoint. Limits
+ * on a setpoint are seldom meant, so it is kept apart when the same limits are spread.
+ */
+export function isSetpoint(f) {
+  const m = f?.meta || {};
+  if (/setpoint|target/i.test(`${f?.type || ''} ${m.topic_read || ''}`)) return true;
+  if (String(m['dashboard.widget'] || '').split(',').map((s) => s.trim()).includes('number')) return true;
+  return /börvärde|setpoint/i.test(`${m.name || ''} ${m['dashboard.nickname'] || ''}`);
+}
+
+/** A device's functions in the order their limits matter: the measured value (…/current) and the setpoint first. */
+export function limitsOrder(fns) {
+  const rank = (f) => {
+    const t = String(f.meta?.topic_read || '');
+    if (/\/current$/.test(t)) return 0;
+    if (/\/target$/.test(t) || isSetpoint(f)) return 1;
+    return 2;
+  };
+  return [...fns].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The limits that changed ({ id: string } edits against the functions' stored ones): [[fn, string], …]. */
+export function changedLimits(fns, edits) {
+  return (fns || [])
+    .filter((f) => edits && Object.hasOwn(edits, f.id))
+    .map((f) => [f, String(edits[f.id] || '').trim()])
+    .filter(([f, s]) => String(f.meta?.['dashboard.limits'] || '').trim() !== s);
+}

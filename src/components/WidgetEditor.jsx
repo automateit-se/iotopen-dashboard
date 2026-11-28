@@ -8,7 +8,8 @@ import { FUNCTION_WIDGETS, DEVICE_WIDGETS, DEFAULT_LAYOUT, OBJ_META, WIDTH_OPTIO
 import { SPARK_RANGES } from '../lib/sparkline.js';
 import { DEFAULT_ZONES, zonesOf } from '../lib/thermostat.js';
 import { stateMap } from '../lib/format.js';
-import { LimitsEditor } from './LimitsEditor.jsx';
+import { FunctionLimits, LimitsEditor } from './LimitsEditor.jsx';
+import { changedLimits, limitsOrder } from '../lib/limitsForm.js';
 import { ColorPicker, SeriesColor } from './ColorPicker.jsx';
 import { PERIODS, MODES } from './widgets/Consumption.jsx';
 import { SUMMARY_PERIODS, summaryPeriods } from '../lib/periods.js';
@@ -89,7 +90,7 @@ const LONG_STATE_TEXT = 40;
  * Edits one widget (or creates one from a candidate when `isNew`).
  * Simple settings go to the object's metadata, size and technical parameters to the layout file.
  */
-export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, extra = false, onSave, onRemove, onClose, iid, clientId, current }) {
+export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, extra = false, onSave, onRemove, onClose, iid, clientId, current, valueOf }) {
   const m = obj.meta || {};
   const types = kind === 'device' ? DEVICE_WIDGETS : FUNCTION_WIDGETS;
   // types the object's metadata widgets already have; one more of the same type becomes an extra widget
@@ -140,6 +141,9 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
   const limitsCheck = parseLimits(limits);
   // other functions that get the same limits when the widget is saved
   const [spread, setSpread] = useState([]);
+  // limits edited per function for widgets that show several (a device's functions, a diagram's other functions)
+  const [limitEdits, setLimitEdits] = useState({});
+  const deviceFns = kind === 'device' ? limitsOrder((raw?.functions || []).filter((f) => String(f.meta?.device_id) === String(obj.id))) : [];
   // manual status: '' = none (key removed, limits decide), '0'/'1'/'2' = OK/Warning/Critical – can then be changed in IoT Open
   const [status, setStatus] = useState(() => {
     const v = m[STATUS_META.status];
@@ -267,6 +271,11 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
           if (f && String(f.meta?.[STATUS_META.limits] || '') !== limits.trim()) await writeObjectMeta(iid, 'function', f, { [STATUS_META.limits]: limits.trim() });
         }
       }
+      // limits edited per function (a device's, or a diagram's other functions)
+      const listed = kind === 'device' ? deviceFns : type === 'consumption' ? (raw?.functions || []).filter((f) => more.includes(f.id)) : [];
+      const changed = changedLimits(listed, limitEdits);
+      for (const [f, src] of changed) if (parseLimits(src).error) throw new Error(`Gränsvärden för ${fnName(f)}: ${parseLimits(src).error}`);
+      for (const [f, src] of changed) await writeObjectMeta(iid, 'function', f, { [STATUS_META.limits]: src });
       await onSave({ widget: type, nickname: nickname.trim(), ...(several ? {} : { color: color.trim() }), icon, ...vis, ...lim, ...st, ...btn, ...adv }, params);
     } catch (e) {
       setError(errText(e));
@@ -350,6 +359,18 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
       </Field>
       {kind === 'function' && (
         <LimitsEditor fn={obj} value={limits} onChange={setLimits} functions={raw?.functions || []} iid={iid} clientId={clientId} current={current} spread={spread} onSpread={setSpread} />
+      )}
+      {kind === 'device' && (
+        <FunctionLimits
+          fns={deviceFns}
+          edits={limitEdits}
+          onEdit={(id, v) => setLimitEdits((e) => ({ ...e, [id]: v }))}
+          allFunctions={raw?.functions || []}
+          iid={iid}
+          clientId={clientId}
+          valueOf={valueOf}
+          help={`${type === 'thermostat' ? 'Termostatens' : type === 'media' ? 'Mediaspelarens' : 'Kortets'} status är den värsta bland enhetens funktioner. Varje funktion har sina egna gränsvärden; de sparas när du sparar widgeten.`}
+        />
       )}
       {kind === 'function' && (
         <Field
@@ -622,6 +643,19 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
             </select>
           </Field>
           {raw && kind === 'function' && <MoreFunctions obj={obj} raw={raw} more={more} setMore={setMore} series={series} setSeries={setSeries} q={moreQ} setQ={setMoreQ} />}
+          {raw && kind === 'function' && more.length > 0 && (
+            <FunctionLimits
+              fns={raw.functions.filter((f) => more.includes(f.id))}
+              edits={limitEdits}
+              onEdit={(id, v) => setLimitEdits((e) => ({ ...e, [id]: v }))}
+              allFunctions={raw.functions}
+              iid={iid}
+              clientId={clientId}
+              valueOf={valueOf}
+              title="Gränsvärden för de andra funktionerna"
+              help="Widgetens egna gränsvärden står ovan. De andra funktionerna i diagrammet har sina egna; den värsta statusen gäller för widgeten."
+            />
+          )}
         </>
       )}
       {type === 'sum' && (

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { normTopic } from '../api/lynx.js';
 import { STATUS_META, STATUS_TEXT, parseLimits, statusOf } from '../lib/status.js';
 import { stateMap } from '../lib/format.js';
 import { fnName, unitOf } from '../lib/dashboard.js';
 import { loadHistory } from '../lib/history.js';
-import { LABELS, describeLimits, fromRange, fromStates, historyStats, limitPeers, rangeProblems, scaleSpan, toRange, toStates } from '../lib/limitsForm.js';
+import { LABELS, describeLimits, fromRange, fromStates, historyStats, isSetpoint, limitPeers, rangeProblems, scaleSpan, toRange, toStates } from '../lib/limitsForm.js';
 
 const LEVEL_TEXT = ['OK', 'Varning', 'Kritisk'];
 const fmt = (v, digits = 1) => (Number.isFinite(v) ? (Math.round(v * 10 ** digits) / 10 ** digits).toLocaleString('sv-SE') : '');
@@ -15,7 +15,8 @@ const levelAt = (src, x) => statusOf({ meta: { [STATUS_META.limits]: src } }, x)
  * a status per state for functions with states, or the string itself (Avancerat). Also copies limits from another
  * function, and can save the same limits on similar functions (spread: the ids, saved by the widget editor).
  */
-export function LimitsEditor({ fn, value, onChange, functions, iid, clientId, current, spread, onSpread }) {
+export function LimitsEditor({ fn, value, onChange, functions, iid, clientId, current, spread = [], onSpread = null, label = 'Gränsvärden (dashboard.limits)' }) {
+  const labelId = useId();
   const states = useMemo(() => stateMap(fn), [fn]);
   const range = toRange(value);
   const stateLevels = states.length ? toStates(value, states) : null;
@@ -36,8 +37,8 @@ export function LimitsEditor({ fn, value, onChange, functions, iid, clientId, cu
   return (
     // a group of controls, not one labelled field: a <label> around them would pass clicks on its text to the first
     // button and give that button the whole text as its name
-    <div className="field" role="group" aria-labelledby="limits-label">
-      <span id="limits-label">Gränsvärden (dashboard.limits)</span>
+    <div className="field" role="group" aria-labelledby={labelId}>
+      <span id={labelId}>{label}</span>
       <div className="seg small lim-tabs" role="tablist">
         {[
           ['simple', 'Enkelt'],
@@ -75,7 +76,7 @@ export function LimitsEditor({ fn, value, onChange, functions, iid, clientId, cu
       )}
 
       <CopyFrom fn={fn} functions={functions} onPick={(src) => onChange(src)} />
-      <SpreadTo fn={fn} functions={functions} value={value} spread={spread} onSpread={onSpread} />
+      {onSpread && <SpreadTo fn={fn} functions={functions} value={value} spread={spread} onSpread={onSpread} />}
     </div>
   );
 }
@@ -233,8 +234,23 @@ function SpreadTo({ fn, functions, value, spread, onSpread }) {
   const [open, setOpen] = useState(spread.length > 0);
   const { same } = limitPeers(fn, functions, fnName);
   if (!same.length) return null;
+  // setpoints (a thermostat's target …) have the same unit, but limits on them are seldom meant: listed apart and
+  // left out of "Markera alla"
+  const plain = same.filter((f) => !isSetpoint(f));
+  const setpoints = same.filter(isSetpoint);
   const toggle = (id) => onSpread(spread.includes(id) ? spread.filter((x) => x !== id) : [...spread, id]);
   const names = same.filter((f) => spread.includes(f.id)).map(fnName);
+  const row = (f) => (
+    <li key={f.id}>
+      <label className="check">
+        <input type="checkbox" checked={spread.includes(f.id)} onChange={() => toggle(f.id)} />
+        <span>
+          {fnName(f)}
+          <span className="small muted"> · {describeLimits(f.meta?.[STATUS_META.limits] || '', f)}</span>
+        </span>
+      </label>
+    </li>
+  );
   return (
     <div className="lim-copy">
       <button type="button" className="link-btn small" onClick={() => setOpen(!open)} aria-expanded={open}>
@@ -244,28 +260,24 @@ function SpreadTo({ fn, functions, value, spread, onSpread }) {
         <div className="lim-panel">
           <p className="small muted">Funktioner med samma {stateMap(fn).length ? 'tillstånd' : 'enhet'}. De ikryssade får gränsvärdena när du sparar; deras nuvarande står under namnet.</p>
           <div className="row gap small">
-            <button type="button" className="link-btn" onClick={() => onSpread(same.map((f) => f.id))}>
-              Markera alla
-            </button>
+            {plain.length > 0 && (
+              <button type="button" className="link-btn" onClick={() => onSpread([...new Set([...spread, ...plain.map((f) => f.id)])])}>
+                Markera alla
+              </button>
+            )}
             {spread.length > 0 && (
               <button type="button" className="link-btn" onClick={() => onSpread([])}>
                 Avmarkera
               </button>
             )}
           </div>
-          <ul className="check-list">
-            {same.map((f) => (
-              <li key={f.id}>
-                <label className="check">
-                  <input type="checkbox" checked={spread.includes(f.id)} onChange={() => toggle(f.id)} />
-                  <span>
-                    {fnName(f)}
-                    <span className="small muted"> · {describeLimits(f.meta?.[STATUS_META.limits] || '', f)}</span>
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          {plain.length > 0 && <ul className="check-list">{plain.map(row)}</ul>}
+          {setpoints.length > 0 && (
+            <>
+              <p className="small muted lim-sub">Börvärden: vad något ska vara, inte vad det är. Gränsvärden på dem ger sällan rätt varning, så de markeras inte med Markera alla.</p>
+              <ul className="check-list">{setpoints.map(row)}</ul>
+            </>
+          )}
         </div>
       )}
       {spread.length > 0 && (
@@ -274,6 +286,55 @@ function SpreadTo({ fn, functions, value, spread, onSpread }) {
           <strong>{value.trim() ? describeLimits(value, fn) : 'inga (tas bort)'}</strong>: {names.join(', ')}.
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Limits for each function of a widget that shows several (a thermostat, a device card, a timeline, a graph with
+ * several lines): one row per function with its limits in plain words, and the same editor under Ändra. The edits
+ * ({ id: string }) are saved by the widget's editor.
+ */
+export function FunctionLimits({ fns, edits, onEdit, allFunctions, iid, clientId, valueOf, title = 'Gränsvärden per funktion', help }) {
+  const [open, setOpen] = useState(null);
+  const list = (fns || []).filter((f) => f.meta?.topic_read);
+  if (!list.length) return null;
+  const valueFor = (f) => (Object.hasOwn(edits, f.id) ? edits[f.id] : f.meta?.[STATUS_META.limits] || '');
+  return (
+    <div className="field" role="group" aria-label={title}>
+      <span>{title}</span>
+      <small className="muted">
+        {help || 'Widgetens status är den värsta bland funktionerna. Varje funktion har sina egna gränsvärden; de sparas när du sparar widgeten.'}
+      </small>
+      <ul className="lim-fns">
+        {list.map((f) => (
+          <li key={f.id} className={open === f.id ? 'open' : ''}>
+            <div className="lim-fn-head">
+              <span className="name">
+                {fnName(f)}
+                {isSetpoint(f) && <span className="badge">Börvärde</span>}
+                {Object.hasOwn(edits, f.id) && valueFor(f) !== (f.meta?.[STATUS_META.limits] || '') && <span className="badge accent">Ändrad</span>}
+              </span>
+              <span className="small muted">{describeLimits(valueFor(f), f)}</span>
+              <button type="button" className="link-btn small" onClick={() => setOpen(open === f.id ? null : f.id)} aria-expanded={open === f.id}>
+                {open === f.id ? 'Stäng' : 'Ändra'}
+              </button>
+            </div>
+            {open === f.id && (
+              <LimitsEditor
+                fn={f}
+                value={valueFor(f)}
+                onChange={(v) => onEdit(f.id, v)}
+                functions={allFunctions}
+                iid={iid}
+                clientId={clientId}
+                current={valueOf ? valueOf(f)?.value : undefined}
+                label={`Gränsvärden för ${fnName(f)}`}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
