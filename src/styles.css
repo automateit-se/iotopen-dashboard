@@ -756,3 +756,49 @@ textarea { resize: vertical; min-height: 80px; }
 .mchart .line-halo { display: none; fill: none; stroke: var(--text); stroke-width: 4.5; stroke-linejoin: round; stroke-linecap: round; }
 .tile.status-1 .mchart .line-halo, .tile.status-2 .mchart .line-halo, .tile.filled .mchart .line-halo { display: inline; }
 .tile.status-1 .mchart-legend .swatch-dot, .tile.status-2 .mchart-legend .swatch-dot, .tile.filled .mchart-legend .swatch-dot { box-shadow: 0 0 0 1.5px var(--text); }
+
+/* limits editor (components/LimitsEditor.jsx): a coloured scale over the stored dashboard.limits */
+.lim-tabs { margin-bottom: 8px; }
+.lim-scale { position: relative; margin: 6px 0 4px; padding-bottom: 18px; }
+.lim-zones { position: relative; height: 14px; border-radius: 7px; overflow: visible; background: var(--surface-2); }
+.lim-zones > span { position: absolute; top: 0; bottom: 0; }
+.lim-zones > span:first-child { border-radius: 7px 0 0 7px; }
+.lim-zones > span:nth-last-child(1), .lim-zones > span:nth-last-child(2) { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
+.lim-zones .l0 { background: var(--status-ok); }
+.lim-zones .l1 { background: var(--status-warn); }
+.lim-zones .l2 { background: var(--status-crit); }
+.lim-zones .l-none { background: var(--surface-2); border-radius: 7px; }
+.lim-marker { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; background: var(--text); border-radius: 2px; box-shadow: 0 0 0 2px var(--surface); }
+.lim-hist { position: relative; height: 6px; margin-top: 5px; }
+.lim-hist span { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.lim-hist .range { background: color-mix(in srgb, var(--text) 18%, transparent); }
+.lim-hist .typical { background: color-mix(in srgb, var(--text) 45%, transparent); }
+.lim-ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 16px; }
+.lim-ticks span { position: absolute; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lim-hist-text { margin: 2px 0 8px; }
+.lim-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
+@media (max-width: 560px) { .lim-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.lim-field { display: grid; gap: 3px; font-size: 13px; }
+.lim-field > span:first-child { display: flex; align-items: center; gap: 6px; }
+.lim-field > span:first-child::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--status-warn); }
+.lim-field.crit > span:first-child::before { background: var(--status-crit); }
+.lim-input { display: flex; align-items: center; gap: 6px; }
+.lim-input input { width: 100%; min-width: 0; }
+.lim-problems { margin: 8px 0 0; padding-left: 28px; }
+.lim-now { margin: 6px 0 0; }
+.lim-level { font-weight: 600; padding: 0 6px; border-radius: 5px; }
+.lim-level.l0 { background: color-mix(in srgb, var(--status-ok) 18%, transparent); }
+.lim-level.l1 { background: color-mix(in srgb, var(--status-warn) 28%, transparent); }
+.lim-level.l2 { background: color-mix(in srgb, var(--status-crit) 22%, transparent); }
+.lim-states { display: grid; gap: 6px; }
+.lim-state { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 4px 8px; border-radius: 8px; }
+.lim-state.now { background: var(--surface-2); }
+.lim-state .seg button.on.l0 { background: var(--status-ok); border-color: var(--status-ok); }
+.lim-state .seg button.on.l1 { background: var(--status-warn); border-color: var(--status-warn); color: #0d3e53; }
+.lim-state .seg button.on.l2 { background: var(--status-crit); border-color: var(--status-crit); }
+.lim-copy { margin-top: 8px; }
+.lim-panel { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 6px; }
+.lim-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; display: grid; gap: 2px; }
+.lim-list button { all: unset; box-sizing: border-box; display: grid; width: 100%; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.lim-list button:hover, .lim-list button:focus-visible { background: var(--surface-2); }
+.lim-panel .check-list { max-height: 220px; overflow: auto; }

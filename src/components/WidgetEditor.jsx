@@ -4,10 +4,11 @@ import { Icon, ICON_NAMES } from './icons.jsx';
 import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
 import { AGGR_METHODS } from '../lib/history.js';
 import { STATUS_META, STATUS_TEXT, parseLimits } from '../lib/status.js';
-import { FUNCTION_WIDGETS, DEVICE_WIDGETS, DEFAULT_LAYOUT, OBJ_META, WIDTH_OPTIONS, HALF_HEIGHT_TYPES, heightOptions, writeTopic, onOffTopics, controlTopic, topicKeys, isHidden, stateColorKey, widgetTypes, WIDGET_LABEL, SERIES_COLORS, fnName, safeColor, unitOf, isDiscrete } from '../lib/dashboard.js';
+import { FUNCTION_WIDGETS, DEVICE_WIDGETS, DEFAULT_LAYOUT, OBJ_META, WIDTH_OPTIONS, HALF_HEIGHT_TYPES, heightOptions, writeTopic, onOffTopics, controlTopic, topicKeys, isHidden, stateColorKey, widgetTypes, WIDGET_LABEL, SERIES_COLORS, fnName, safeColor, unitOf, isDiscrete, writeObjectMeta } from '../lib/dashboard.js';
 import { SPARK_RANGES } from '../lib/sparkline.js';
 import { DEFAULT_ZONES, zonesOf } from '../lib/thermostat.js';
 import { stateMap } from '../lib/format.js';
+import { LimitsEditor } from './LimitsEditor.jsx';
 import { ColorPicker, SeriesColor } from './ColorPicker.jsx';
 import { PERIODS, MODES } from './widgets/Consumption.jsx';
 import { SUMMARY_PERIODS, summaryPeriods } from '../lib/periods.js';
@@ -88,7 +89,7 @@ const LONG_STATE_TEXT = 40;
  * Edits one widget (or creates one from a candidate when `isNew`).
  * Simple settings go to the object's metadata, size and technical parameters to the layout file.
  */
-export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, extra = false, onSave, onRemove, onClose }) {
+export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, extra = false, onSave, onRemove, onClose, iid, clientId, current }) {
   const m = obj.meta || {};
   const types = kind === 'device' ? DEVICE_WIDGETS : FUNCTION_WIDGETS;
   // types the object's metadata widgets already have; one more of the same type becomes an extra widget
@@ -137,6 +138,8 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
   const [moreQ, setMoreQ] = useState('');
   const [limits, setLimits] = useState(m[STATUS_META.limits] || '');
   const limitsCheck = parseLimits(limits);
+  // other functions that get the same limits when the widget is saved
+  const [spread, setSpread] = useState([]);
   // manual status: '' = none (key removed, limits decide), '0'/'1'/'2' = OK/Warning/Critical – can then be changed in IoT Open
   const [status, setStatus] = useState(() => {
     const v = m[STATUS_META.status];
@@ -257,6 +260,13 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
         kind === 'function'
           ? { [STATUS_META.limits]: limits.trim(), [STATUS_META.status]: status, [STATUS_META.text]: status ? statusText.trim() : '' }
           : {};
+      // the same limits on the ticked functions, before the widget itself so the reload after it shows them too
+      if (kind === 'function' && spread.length) {
+        for (const id of spread) {
+          const f = raw.functions.find((x) => x.id === id);
+          if (f && String(f.meta?.[STATUS_META.limits] || '') !== limits.trim()) await writeObjectMeta(iid, 'function', f, { [STATUS_META.limits]: limits.trim() });
+        }
+      }
       await onSave({ widget: type, nickname: nickname.trim(), ...(several ? {} : { color: color.trim() }), icon, ...vis, ...lim, ...st, ...btn, ...adv }, params);
     } catch (e) {
       setError(errText(e));
@@ -339,14 +349,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
         <input value={nickname} onChange={(e) => setNickname(e.target.value)} placeholder={m.name || ''} />
       </Field>
       {kind === 'function' && (
-        <Field
-          label="Gränsvärden (dashboard.limits)"
-          help={
-            limitsCheck.error || 'Ger status OK / Warning / Critical. -w = varning, -c = kritisk, villkor kommaseparerade, t.ex. -w<18,>21 -c<16,>22. Tomt = ingen status.'
-          }
-        >
-          <input value={limits} onChange={(e) => setLimits(e.target.value)} placeholder="-w<18,>21 -c<16,>22" aria-invalid={!!limitsCheck.error} spellCheck={false} />
-        </Field>
+        <LimitsEditor fn={obj} value={limits} onChange={setLimits} functions={raw?.functions || []} iid={iid} clientId={clientId} current={current} spread={spread} onSpread={setSpread} />
       )}
       {kind === 'function' && (
         <Field
