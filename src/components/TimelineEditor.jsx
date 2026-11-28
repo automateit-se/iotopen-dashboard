@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Modal, Field, errText } from './Modal.jsx';
-import { DEFAULT_LAYOUT, GROUPS, OBJ_META, SERIES_COLORS, WIDTH_OPTIONS, fnName, isDiscrete, isHidden, safeColor, unitOf } from '../lib/dashboard.js';
+import { DEFAULT_LAYOUT, GROUPS, OBJ_META, SERIES_COLORS, WIDTH_OPTIONS, fnName, isDiscrete, isHidden, safeColor, unitOf, writeObjectMeta } from '../lib/dashboard.js';
 import { ColorPicker, SeriesColor } from './ColorPicker.jsx';
 import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
 import { AGGR_METHODS } from '../lib/history.js';
 import { isGeo, geoRole } from '../lib/geo.js';
 import { TrackerPicker, geoDevices, trackProblem } from './TrackerPicker.jsx';
+import { FunctionLimits } from './LimitsEditor.jsx';
+import { parseLimits } from '../lib/status.js';
+import { changedLimits } from '../lib/limitsForm.js';
 
 const TEXT = {
   timeline: {
@@ -41,7 +44,9 @@ const TEXT = {
  * Creates or edits a group widget (timeline or multi-line graph). Membership is metadata on each
  * function (dashboard.timeline / dashboard.chart = name); size, hours and colour live in the layout file.
  */
-export function TimelineEditor({ group = 'timeline', raw, name: oldName, layoutEntry, existingNames, onSave, onRemove, onClose }) {
+export function TimelineEditor({ group = 'timeline', raw, name: oldName, layoutEntry, existingNames, onSave, onRemove, onClose, iid, clientId, valueOf }) {
+  // limits edited per function ({ id: string }), written when the widget is saved
+  const [limitEdits, setLimitEdits] = useState({});
   const g = GROUPS[group];
   const tx = TEXT[group];
   const matches = (f) => (group === 'tracker' ? isGeo(f) : group === 'timeline' ? isDiscrete(f) : !isDiscrete(f));
@@ -108,6 +113,9 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, layoutE
       const bad = [color, ...Object.values(series)].find((c) => c && !safeColor(c));
       if (bad) throw new Error(`"${bad}" är ingen giltig CSS-färg.`);
       const own = Object.fromEntries(Object.entries(series).filter(([id, c]) => c && selected.has(Number(id))));
+      const changed = changedLimits(raw.functions.filter((f) => selected.has(f.id)), limitEdits);
+      for (const [f, src] of changed) if (parseLimits(src).error) throw new Error(`Gränsvärden för ${fnName(f)}: ${parseLimits(src).error}`);
+      for (const [f, src] of changed) await writeObjectMeta(iid, 'function', f, { 'dashboard.limits': src });
       await onSave(clean, [...selected], { hours: Number(hours), w: Number(w), h: Number(h), ...(group === 'timeline' ? { min_width: Math.max(0, Number(minWidth) || 0) } : group === 'tracker' ? { points: Math.max(1, Math.round(Number(points)) || 200), pair: Math.max(0, Number(pair) || 0), fade } : { aggr }), ...(color ? { color } : {}), series: own });
     } catch (e) {
       setError(errText(e));
@@ -258,6 +266,18 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, layoutE
       </ul>
       )}
       {group === 'chart' && units.length > 1 && <div className="warn-box">Olika enheter ({units.join(', ')}) delar samma y-axel.</div>}
+      {group !== 'tracker' && (
+        <FunctionLimits
+          fns={raw.functions.filter((f) => selected.has(f.id))}
+          edits={limitEdits}
+          onEdit={(id, v) => setLimitEdits((e) => ({ ...e, [id]: v }))}
+          allFunctions={raw.functions}
+          iid={iid}
+          clientId={clientId}
+          valueOf={valueOf}
+          help={`${group === 'timeline' ? 'Tidslinjens' : 'Grafens'} status är den värsta bland de valda funktionerna. Varje funktion har sina egna gränsvärden; de sparas när du sparar.`}
+        />
+      )}
       {error && <div className="error-box">{error}</div>}
     </Modal>
   );

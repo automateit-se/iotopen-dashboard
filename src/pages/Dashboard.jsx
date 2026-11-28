@@ -640,6 +640,7 @@ export default function Dashboard({ iid, pageId = '' }) {
           iid={iid}
           clientId={inst?.client_id}
           current={editor.kind === 'function' ? ctx.valueOf(editor.base || editor.obj)?.value : undefined}
+          valueOf={ctx.valueOf}
           isNew={editor.isNew}
           extra={editor.extra}
           widgetType={editor.widgetType}
@@ -659,6 +660,9 @@ export default function Dashboard({ iid, pageId = '' }) {
         <TimelineEditor
           group={timelineEditor.group}
           raw={raw}
+          iid={iid}
+          clientId={inst?.client_id}
+          valueOf={ctx.valueOf}
           name={timelineEditor.name}
           layoutEntry={timelineEditor.name ? layout.widgets[`${GROUPS[timelineEditor.group].prefix}:${timelineEditor.name}`] : null}
           existingNames={widgets.filter((w) => w.kind === timelineEditor.group).map((w) => w.name)}
