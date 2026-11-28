@@ -228,6 +228,13 @@ A function can have status 0 = OK, 1 = Warning or 2 = Critical – the same leve
 
 Limit syntax: `-w` = warning, `-c` = critical, each followed by comma separated conditions; one matching condition is enough. Operators: `<`, `<=`, `>`, `>=`, `=`, `!=`. Critical wins over warning.
 
+**Setting limits in the widget editor.** The editor has two tabs over the same stored string:
+
+- *Enkelt* (simple): for a measured value, four optional fields (*Kritiskt under*, *Varning under*, *Varning över*, *Kritiskt över*, with the function's unit) under a scale coloured by the status each value would get. The scale also shows the current value and the last week's history: the lowest to highest value, and darker where the values usually are (10th to 90th percentile), so limits are not set where they would trigger all the time. *Nu 21 °C ger OK* says what the current value gives. Fields in the wrong order get a plain-language note. For a function with states (`state_*`), one row per state with *OK*, *Varning* or *Kritisk* instead, e.g. *Öppen = Varning* gives `-w=1`.
+- *Avancerat* (advanced): the string itself, as above. The editor opens here when the stored string uses something the simple tab cannot show (`<=`, `!=`, two bounds on the same side …) and says so, so nothing is overwritten unseen.
+- *Kopiera från en annan funktion…* fills the form with the limits of another function with the same unit (or the same states), shown in plain words; other functions are listed on request. Nothing is saved until *Spara*.
+- *Använd samma gränsvärden på fler funktioner…* lists the functions with the same unit (or states) and their current limits; the ticked ones get the same limits when the widget is saved, after a summary of what is written where.
+
 **Silent functions.** IoT Open's metric-monitor is a server job: for functions and devices with `metric_monitor.max_silent_time` it sets `metric_monitor.status` (1 or 2 when silent too long) and `metric_monitor.status_text`. The last value may then be out of date, so the dashboard shows such functions greyed out with the name struck through and a *Silent* (*Tyst*) label (the explanation appears on hover). Limits are not evaluated on a stale value, so a silent function never turns orange or red. A silent device makes all its functions silent. The dashboard never writes `metric_monitor.*`.
 
 ### Edge client status in the list of installations

@@ -637,6 +637,9 @@ export default function Dashboard({ iid, pageId = '' }) {
           kind={editor.kind}
           obj={editor.obj}
           raw={raw}
+          iid={iid}
+          clientId={inst?.client_id}
+          current={editor.kind === 'function' ? ctx.valueOf(editor.base || editor.obj)?.value : undefined}
           isNew={editor.isNew}
           extra={editor.extra}
           widgetType={editor.widgetType}
