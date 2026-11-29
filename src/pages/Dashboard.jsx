@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext.jsx';
 import { useInstallation } from '../context/useInstallation.js';
 import { WIDGET_COMPONENTS } from '../components/widgets/Widgets.jsx';
@@ -12,6 +12,8 @@ import { TextEditor } from '../components/TextEditor.jsx';
 import { ImageEditor } from '../components/ImageEditor.jsx';
 import { mqttShown } from '../components/widgets/Mqtt.jsx';
 import { newMqttKey } from '../lib/mqttWidget.js';
+import { CopyWidget } from '../components/CopyWidget.jsx';
+import { NO_SWIPE, copyName, copySeed, duplicateEntry, pageAfter, swipeDirection } from '../lib/widgetCopy.js';
 import { PageEditor, PageTabs } from '../components/Pages.jsx';
 import { useBackground } from '../context/useBackground.js';
 import { backgroundOf } from '../lib/background.js';
@@ -45,7 +47,9 @@ export default function Dashboard({ iid, pageId = '' }) {
   const { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, fileVersion, widgets, logo, reloadLogo, error, loading, liveState, reload, edge } = ctx;
   const cols = useColumns();
   const [editing, setEditing] = useState(false);
-  const [editor, setEditor] = useState(null); // { kind, obj, isNew }
+  const [editor, setEditor] = useState(null); // { kind, obj, isNew, seed?, layoutSeed? }
+  const [copying, setCopying] = useState(null); // the function or device widget being copied (picking the target)
+  const swipeStart = useRef(null);
   const [adding, setAdding] = useState(false);
   const [timelineEditor, setTimelineEditor] = useState(null); // { group: 'timeline'|'chart', name } – name null = new
   const [linkEditor, setLinkEditor] = useState(null); // { key } – key null = new
@@ -392,6 +396,47 @@ export default function Dashboard({ iid, pageId = '' }) {
     setEditor({ kind: w.kind, obj: w.obj, base: w.baseObj || w.obj, extra: !!w.extra, widgetType: w.type, key: w.key });
   };
 
+  /**
+   * Copy a widget. Layout-only ones (link, MQTT, text, image) are duplicated right after the original and opened;
+   * a timeline or graph opens as a new one with the same settings; a function or device widget first asks for the
+   * function or device the copy is for.
+   */
+  const LAYOUT_ONLY = { link: [newLinkKey, setLinkEditor], mqtt: [newMqttKey, setMqttEditor], text: [newTextKey, setTextEditor], image: [newImageKey, setImageEditor] };
+  const copyWidget = async (w) => {
+    if (LAYOUT_ONLY[w.kind]) {
+      const [newKey, open] = LAYOUT_ONLY[w.kind];
+      const key = newKey(layout);
+      await saveLayout((cur) => duplicateEntry(cur, widgets.map((x) => x.key), w.key, key));
+      return open({ key });
+    }
+    if (GROUPS[w.kind]) {
+      const names = widgets.filter((x) => x.kind === w.kind).map((x) => x.name);
+      return setTimelineEditor({ group: w.kind, name: null, copyOf: w.key, initialName: copyName(w.name, names) });
+    }
+    if (w.kind === 'function' || w.kind === 'device') setCopying(w);
+  };
+  const onCopyTarget = (obj) => {
+    const w = copying;
+    setCopying(null);
+    const { seed, layout: layoutSeed } = copySeed(w);
+    setEditor({ kind: w.kind, obj, isNew: true, type: w.type, seed, layoutSeed });
+  };
+
+  // swipe sideways between the pages (phone, tablet); not while editing, nor on controls, graphs or maps
+  const swipeOk = !editing && pages.length > 1;
+  const onTouchStart = (e) => {
+    const t = e.touches[0];
+    swipeStart.current = swipeOk && e.touches.length === 1 && !e.target.closest(NO_SWIPE) ? { x: t.clientX, y: t.clientY, t: Date.now() } : null;
+  };
+  const onTouchEnd = (e) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    const t = e.changedTouches[0];
+    const step = start && t ? swipeDirection(start, { x: t.clientX, y: t.clientY, t: Date.now() }) : 0;
+    const next = step && pageAfter(pages, page.id, step);
+    if (next) navigate(next);
+  };
+
   const onDrop = (targetKey) => {
     if (!dragKey || dragKey === targetKey) return setDragKey(null);
     const keys = widgets.map((w) => w.key);
@@ -418,7 +463,7 @@ export default function Dashboard({ iid, pageId = '' }) {
   }
 
   return (
-    <div className={`page ${glass ? 'has-bg' : ''}`}>
+    <div className={`page ${glass ? 'has-bg' : ''}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => (swipeStart.current = null)}>
       {glass && (
         <div className={`page-bg ${bg.blur ? 'blur' : ''}`} style={{ '--bg-dim': bg.dim / 100 }} aria-hidden="true">
           <div style={{ backgroundImage: `url("${bgUrl}")` }} />
@@ -515,7 +560,9 @@ export default function Dashboard({ iid, pageId = '' }) {
           )}
         </div>
       ) : (
-        <div className={`grid ${glass ? `glass ${bg.glass ? 'frost' : ''}` : ''}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ...(glass ? { '--glass-alpha': bg.opacity / 100 } : {}) }}>
+        <div
+          className={`grid ${glass ? `glass ${bg.glass ? 'frost' : ''}` : ''}`}
+          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, ...(glass ? { '--glass-alpha': bg.opacity / 100 } : {}) }}>
           {shown.map((w) => {
             const C = WIDGET_COMPONENTS[w.type];
             // silent (metric_monitor.status > 0): greyed out; its stale value does not drive Warning/Critical
@@ -583,6 +630,11 @@ export default function Dashboard({ iid, pageId = '' }) {
                       <span className="grip" title="Dra för att flytta">
                         <Icon name="grip" size={16} />
                       </span>
+                      {w.kind !== 'missing' && (
+                        <button type="button" className="icon-btn" onClick={() => copyWidget(w)} aria-label={`Kopiera ${w.name}`} title="Kopiera">
+                          <Icon name="copy" size={16} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="icon-btn"
@@ -632,6 +684,7 @@ export default function Dashboard({ iid, pageId = '' }) {
           }}
         />
       )}
+      {copying && raw && <CopyWidget w={copying} raw={raw} onPick={onCopyTarget} onClose={() => setCopying(null)} />}
       {editor && (
         <WidgetEditor
           kind={editor.kind}
@@ -644,7 +697,8 @@ export default function Dashboard({ iid, pageId = '' }) {
           isNew={editor.isNew}
           extra={editor.extra}
           widgetType={editor.widgetType}
-          layoutEntry={editor.isNew ? { suggested: editor.type || suggestType(editor.kind, editor.obj) } : layout.widgets[editor.key] || {}}
+          seed={editor.seed}
+          layoutEntry={editor.isNew ? { ...(editor.layoutSeed || {}), suggested: editor.type || suggestType(editor.kind, editor.obj) } : layout.widgets[editor.key] || {}}
           onClose={() => setEditor(null)}
           onSave={(meta, params) =>
             editor.extra
@@ -664,7 +718,8 @@ export default function Dashboard({ iid, pageId = '' }) {
           clientId={inst?.client_id}
           valueOf={ctx.valueOf}
           name={timelineEditor.name}
-          layoutEntry={timelineEditor.name ? layout.widgets[`${GROUPS[timelineEditor.group].prefix}:${timelineEditor.name}`] : null}
+          initialName={timelineEditor.initialName}
+          layoutEntry={timelineEditor.name ? layout.widgets[`${GROUPS[timelineEditor.group].prefix}:${timelineEditor.name}`] : timelineEditor.copyOf ? layout.widgets[timelineEditor.copyOf] : null}
           existingNames={widgets.filter((w) => w.kind === timelineEditor.group).map((w) => w.name)}
           onClose={() => setTimelineEditor(null)}
           onSave={(name, ids, params) => onSaveGroup(timelineEditor.group, timelineEditor.name, name, ids, params)}

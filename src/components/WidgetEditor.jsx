@@ -90,8 +90,9 @@ const LONG_STATE_TEXT = 40;
  * Edits one widget (or creates one from a candidate when `isNew`).
  * Simple settings go to the object's metadata, size and technical parameters to the layout file.
  */
-export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, extra = false, onSave, onRemove, onClose, iid, clientId, current, valueOf }) {
-  const m = obj.meta || {};
+export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, extra = false, seed = null, onSave, onRemove, onClose, iid, clientId, current, valueOf }) {
+  // a copy starts from the source widget's look and control settings (seed), on top of the target's own metadata
+  const m = { ...(obj.meta || {}), ...(seed || {}) };
   const types = kind === 'device' ? DEVICE_WIDGETS : FUNCTION_WIDGETS;
   // types the object's metadata widgets already have; one more of the same type becomes an extra widget
   // (layout file only), so a new widget or an extra one can be any type

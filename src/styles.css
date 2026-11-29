@@ -812,3 +812,5 @@ textarea { resize: vertical; min-height: 80px; }
 .lim-fn-head .small.muted { grid-column: 1; }
 .lim-fn-head .link-btn { grid-column: 2; grid-row: 1 / span 2; }
 .lim-fns .field { margin-top: 8px; }
+.copy-list { max-height: 50vh; margin-top: 8px; }
+.copy-list .name { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

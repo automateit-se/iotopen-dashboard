@@ -44,14 +44,14 @@ const TEXT = {
  * Creates or edits a group widget (timeline or multi-line graph). Membership is metadata on each
  * function (dashboard.timeline / dashboard.chart = name); size, hours and colour live in the layout file.
  */
-export function TimelineEditor({ group = 'timeline', raw, name: oldName, layoutEntry, existingNames, onSave, onRemove, onClose, iid, clientId, valueOf }) {
+export function TimelineEditor({ group = 'timeline', raw, name: oldName, initialName = '', layoutEntry, existingNames, onSave, onRemove, onClose, iid, clientId, valueOf }) {
   // limits edited per function ({ id: string }), written when the widget is saved
   const [limitEdits, setLimitEdits] = useState({});
   const g = GROUPS[group];
   const tx = TEXT[group];
   const matches = (f) => (group === 'tracker' ? isGeo(f) : group === 'timeline' ? isDiscrete(f) : !isDiscrete(f));
   const isNew = !oldName;
-  const [name, setName] = useState(oldName || tx.defaultName);
+  const [name, setName] = useState(oldName || initialName || tx.defaultName);
   const base = { ...DEFAULT_LAYOUT[g.type], ...(layoutEntry || {}) };
   const [hours, setHours] = useState(base.hours);
   const [w, setW] = useState(base.w);
