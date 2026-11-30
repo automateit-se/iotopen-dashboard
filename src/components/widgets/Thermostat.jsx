@@ -7,6 +7,7 @@ import { niceAxis } from '../../lib/sparkline.js';
 import { MiniChart, axisLabel, periodText } from './Sparkline.jsx';
 import { actionText, textValue, dialValueAt, modeText, setpointSegments, stepSetpoint, thermostatFunctions, thermostatModes, zoneFor, zonesOf } from '../../lib/thermostat.js';
 import { Icon } from '../icons.jsx';
+import { PendingNote, usePending } from './Pending.jsx';
 
 const SEND_DELAY = 800; // ms after the last − / + press, so a few presses give one command
 const PENDING_TIMEOUT = 8000; // back to the reported setpoint if the thermostat does not answer
@@ -243,6 +244,9 @@ export function ThermostatWidget({ w, ctx, iid }) {
     return () => clearTimeout(id);
   }, [pendingMode]);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // a set point or mode sent but not (yet) reported by the thermostat, see lib/pending.js
+  const tgtWait = usePending(t.target, ctx);
+  const modeWait = usePending(t.mode, ctx);
 
   if (!t.target && !t.mode) return <div className="muted small">Enheten har ingen funktion för börvärde eller läge (topic …/target eller …/mode).</div>;
 
@@ -358,6 +362,8 @@ export function ThermostatWidget({ w, ctx, iid }) {
         {[action ? actionText(action) : '', lastTs ? formatAge(lastTs) : ''].filter(Boolean).join(' · ')}
       </div>
       {err && <div className="err small">{err}</div>}
+      <PendingNote p={tgtWait} fn={t.target} />
+      <PendingNote p={modeWait} fn={t.mode} label={(m) => modeText(m)} />
     </div>
   );
 }

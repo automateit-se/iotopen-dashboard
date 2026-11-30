@@ -122,6 +122,13 @@ function signal(iid, topic, gen) {
     'dashboard.color_disarmed': '#16a34a', 'dashboard.color_armed_home': '#f6a53e', 'dashboard.color_armed': '#dc2626', 'dashboard.widget': 'value', 'dashboard.icon': 'lock',
   });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/alarm/1/state', value: 2, msg: '', timestamp: now() - 300 });
+  // pending ("väntande"): a slow gate that reports after 6 s, and a LoRa valve that never takes the command
+  const gate = dev(iid, 'gate', 'Garageport');
+  fn(iid, gate, 'switch', 'Garageport', 'obj/zwave/60/state', { topic_write: 'set/obj/zwave/60/state', state_on: '1', state_off: '0', text_on: 'Öppen', text_off: 'Stängd', 'dashboard.widget': 'switch', 'dashboard.icon': 'door', 'mock.delay': '6' });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/zwave/60/state', value: 0, msg: '', timestamp: now() - 3600 });
+  const valve = dev(iid, 'radiator_valve', 'Radiatorventil kontor');
+  fn(iid, valve, 'temperature', 'Börvärde kontor', 'obj/lora/a1b2c3d4/target_temperature', { format: '%.1f °C', topic_write: 'set/obj/lora/a1b2c3d4/target_temperature', 'dashboard.widget': 'number', 'dashboard.icon': 'thermometer', 'dashboard.pending': '8', 'mock.ignore': '1' });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/lora/a1b2c3d4/target_temperature', value: 21, msg: '', timestamp: now() - 600 });
   // the installation's mode from the Mode edge app (a function without a device)
   fn(iid, null, 'mode', 'Läge', 'obj/mode/default', { topic_write: 'set/obj/mode/default', 'mode.name': 'default', 'mode.states': '0:home:Hemma,1:away:Borta,2:vacation:Semester', 'dashboard.widget': 'mode' });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/mode/default', value: 0, msg: 'start', timestamp: now() - 3600 });
@@ -763,16 +770,21 @@ function handleMqtt(c, type, body) {
     if (tokenInfo.get(c.key)?.permissions || !assignedTo(tokens.get(c.key), inst.id)) return console.log(`[mqtt publish] ${full} refused (no permission)`);
     let pl = {}; try { pl = JSON.parse(body.subarray(2 + tl).toString()); } catch { /* ignore */ }
     console.log(`[mqtt publish] ${full} ${JSON.stringify(pl)}`);
+    // like IoT Open: the write is kept as the topic's latest value and reaches every subscriber (pending)
+    const written = { client_id: inst.client_id, installation_id: inst.id, topic: mm[2], value: pl.value, msg: pl.msg || '', timestamp: Number(pl.timestamp) || now() };
+    logs.push(written); setStatus(written); mqttBroadcast(written);
     if (edgeDown && full.startsWith('5001/set/')) return console.log('  (edge client offline: lost)');
     const f = functions.find((x) => x.installation_id === inst.id && (x.meta.topic_write === mm[2] || x.meta.topic_write_onoff === mm[2]));
     if (!f) return;
     if (mediaWrite(inst, f, pl)) return;
     if (thermostatWrite(inst, f, pl)) return;
+    // pending demo: mock.ignore = the device never takes it, mock.delay = seconds until it reports
+    if (f.meta['mock.ignore']) return console.log('  (device does not answer)');
     setTimeout(() => {
       const topic = f.meta.topic_write_onoff === mm[2] ? f.meta.topic_read_onoff : f.meta.topic_read;
       const e = { client_id: inst.client_id, installation_id: inst.id, topic, value: pl.value, msg: '', timestamp: now() };
       logs.push(e); setStatus(e); mqttBroadcast(e);
-    }, 400);
+    }, Number(f.meta['mock.delay']) * 1000 || 400);
   }
 }
 server.on('upgrade', (req, socket) => {
