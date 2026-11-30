@@ -233,6 +233,17 @@ The dashboard also reads IoT Open's standard function metadata ([meta keys](http
 - **Timeline**: discrete functions (switch, door, movement, boolean_text, binary, leak …) as state bars over time, one row per function. Created with *Add widget → New timeline* (*Lägg till widget → Ny tidslinje*). Membership is `dashboard.timeline` on each function; size, hours, colour and minimum event width are stored in the layout file under `t:<name>`.
 - **Multi-series graph**: several analog functions (e.g. all temperatures) as lines with a shared y-axis, with a legend showing the latest value or the value under the pointer. Created with *Add widget → New graph with several values* (*Ny graf med flera värden*). Membership is `dashboard.chart` on each function; size and hours under `c:<name>`. A function's `dashboard.color` is its line colour, otherwise the profile colours are used in turn. The editor warns when the selected values have different units.
 
+### Pending: sent, not yet confirmed
+
+A switch, a set point (*Börvärde / nivå*), a mode or a thermostat sends a value to the function's `topic_write`, and the device reports what it does on `topic_read`. Slow dimmers, gates, blinds and LoRa devices (which only take a command when they send themselves) take a while, and some never take it. The widget then shows:
+
+- *Väntar på 23,0 °C · skickat 13:43* (a pulsing dot) from 1.5 s after the value was sent until the device reports it, or until the function's wait runs out. A switch or mode shows the ordered state meanwhile. A quick device that confirms within a second shows nothing.
+- *Ej bekräftad: beställt 23,0 °C, rapporterar 21,0 °C* (an orange dot) when the wait ran out and the device reports something else. It is shown for an hour after that.
+
+It is worked out from the latest value of both topics, which IoT Open keeps and MQTT brings, so every viewer sees the same, also for values sent by schedules, rules or other systems. A value the device has confirmed is not pending even if it changes later, e.g. by hand; for a page opened after the confirmation, the read topic's log since the command is looked up once. Numbers count as the same within what the function shows (`%.1f`: 22,96 is 23,0), functions with `state_<x>` by state, and a dimmer's on/off pair as on or off.
+
+The wait is `dashboard.pending` on the function, in seconds (*Väntetid på bekräftelse* in the widget editor for switches, set points and modes): empty = 10 s, or 20 min when a topic contains `/lora/`; 0 = the device does not report back (nothing pending is shown). For a thermostat, set `dashboard.pending` on its set point or mode function in IoT Open.
+
 ### Status: OK, Warning and Critical
 
 A function can have status 0 = OK, 1 = Warning or 2 = Critical – the same levels as IoT Open's metric-monitor. At 0 the tile keeps its normal colours; at 1 the whole tile is filled with the warning colour and at 2 with the critical colour, with a *Warning*/*Critical* label. Cards, timelines and graphs show the worst status of their functions, and the value causing it is highlighted.
@@ -370,6 +381,7 @@ IoT Open stores a metadata value as at most 1024 characters of Windows-1252 (Mar
 | Limits                        | `dashboard.limits` on the function                                                           | Empty the field, or remove the key in Lynx                                      |
 | Status                        | `dashboard.status` (0/1/2) + `dashboard.status_text` on the function                         | Choose *Ingen* in the widget editor, or remove the keys in Lynx                 |
 | States (text and colour)      | `state_<x>`, `text_<x>` and `dashboard.color_<x>` on the function                            | *Ta bort* on the row in the widget editor, or remove the keys in Lynx           |
+| Wait for confirmation         | `dashboard.pending` on the function                                                          | Empty the field, or remove the key in Lynx                                      |
 | Push button values            | `dashboard.press` / `dashboard.release` on the function                                      | Empty the fields, or remove the keys in Lynx                                    |
 | Link button (www)             | Only `dashboard-layout.json` (`u:<n>`)                                                       | *Ta bort länkknappen*                                                           |
 | Text widget                   | Only `dashboard-layout.json` (`n:<n>`)                                                       | *Ta bort textwidgeten*                                                          |
@@ -386,7 +398,7 @@ IoT Open rejects empty metadata values, so an empty field in the dashboard alway
 The keys the dashboard writes are:
 
 - on the installation: `dashboard.title`, `dashboard.admins` and `dashboard.color_*` (see the table above)
-- on functions and devices: `dashboard.widget`, `dashboard.nickname`, `dashboard.color`, `dashboard.icon`, `dashboard.timeline`, `dashboard.chart`, `dashboard.tracker`, `dashboard.limits`, `dashboard.status`, `dashboard.status_text`, `dashboard.color_<x>`, `dashboard.press`, `dashboard.release`, `dashboard.press_msg`, `dashboard.release_msg`, `dashboard.on_msg`, `dashboard.off_msg`, `dashboard.topic`, and `visible` (plus `state_<x>`/`text_<x>` when states are edited)
+- on functions and devices: `dashboard.widget`, `dashboard.nickname`, `dashboard.color`, `dashboard.icon`, `dashboard.timeline`, `dashboard.chart`, `dashboard.tracker`, `dashboard.limits`, `dashboard.status`, `dashboard.status_text`, `dashboard.color_<x>`, `dashboard.press`, `dashboard.release`, `dashboard.press_msg`, `dashboard.release_msg`, `dashboard.on_msg`, `dashboard.off_msg`, `dashboard.topic`, `dashboard.pending`, and `visible` (plus `state_<x>`/`text_<x>` when states are edited)
 
 Other `dashboard.*` keys may come from older dashboards (e.g. `dashboard.in_graph`, `dashboard.menu_group`). They are not read and must not be removed when undoing changes made here.
 
@@ -409,6 +421,7 @@ src/api/server.js               which IoT Open server is used: default (proxy) o
 src/lib/dashboard.js            metadata schema, widgets, layout file, colours
 src/lib/format.js               value formatting (format, unit, state_<x>/text_<x>)
 src/lib/status.js               OK / Warning / Critical and silent functions
+src/lib/pending.js              pending: sent to a function, not yet confirmed by it
 src/lib/share.js                sharing: profiles, shares, links, what a share may control, old sign-ins
 src/lib/shareFlow.js            creating, renewing and removing shares in IoT Open
 src/lib/history.js              log reading with server-side aggregation

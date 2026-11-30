@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatValue, formatAge, isOn, onOffValues } from '../../lib/format.js';
+import { formatValue, formatAge, isOn, onOffValues, stateFor } from '../../lib/format.js';
 import { fnName, writeTopic, onOffTopics, rangeOf, isBinary, isHidden, stateColor, safeUrl, controlTopic, isDiscrete, OBJ_META } from '../../lib/dashboard.js';
 import { Icon } from '../icons.jsx';
 import { FitText } from '../FitText.jsx';
@@ -17,6 +17,7 @@ import { TextWidget } from './Text.jsx';
 import { statusOf, staleProps } from '../../lib/status.js';
 import { gaugeRange } from '../../lib/scale.js';
 import { modeStates, modeState } from '../../lib/mode.js';
+import { PendingNote, usePending } from './Pending.jsx';
 
 /** CSS class for a value's status (warning/critical colour), '' when OK or none. */
 export const stClass = (fn, value) => {
@@ -74,8 +75,10 @@ export function Toggle({ fn, ctx, compact = false }) {
   const [pending, setPending] = useState(null);
   const [err, setErr] = useState('');
   useEffect(() => setPending(null), [v?.timestamp]);
+  const waiting = usePending(fn, ctx, fn.meta?.topic_write_onoff ? 'onoff' : 'main');
   const { on: onVal, off: offVal } = onOffValues(fn);
-  const shown = pending ?? on;
+  // while the device has not reported what was ordered (also from another viewer), the switch shows the order
+  const shown = pending ?? (waiting?.state === 'waiting' ? isOn(fn, waiting.target) : on);
   const click = () => {
     if (!write) return setErr('Funktionen saknar topic_write');
     const next = !shown;
@@ -86,10 +89,11 @@ export function Toggle({ fn, ctx, compact = false }) {
   };
   return (
     <span className="toggle-wrap">
-      <button type="button" className={`toggle ${shown ? 'on' : ''} ${pending !== null ? 'pending' : ''}`} role="switch" aria-checked={shown} aria-label={`Slå av/på ${fnName(fn)}`} onClick={click} disabled={!write} title={write ? '' : 'Saknar topic_write'}>
+      <button type="button" className={`toggle ${shown ? 'on' : ''} ${pending !== null || waiting?.state === 'waiting' ? 'pending' : ''}`} role="switch" aria-checked={shown} aria-label={`Slå av/på ${fnName(fn)}`} onClick={click} disabled={!write} title={write ? '' : 'Saknar topic_write'}>
         <span className="knob" />
       </button>
       {!compact && err && <span className="err small">{err}</span>}
+      <PendingNote p={waiting} fn={fn} compact={compact} label={(x) => stateFor(fn, x)?.text || (isOn(fn, x) ? 'på' : 'av')} />
     </span>
   );
 }
@@ -115,6 +119,7 @@ export function NumberSet({ fn, ctx, compact = false }) {
   const [err, setErr] = useState('');
   const write = writeTopic(fn);
   const range = rangeOf(fn);
+  const waiting = usePending(fn, ctx);
   const publish = (n) => {
     if (!write) return setErr('Funktionen saknar topic_write');
     if (!ctx.publish(write, n)) return setErr(ctx.notSent());
@@ -149,6 +154,7 @@ export function NumberSet({ fn, ctx, compact = false }) {
         />
         {compact && <span className="small">{formatValue(fn, cur)}</span>}
         {!compact && err && <span className="err small">{err}</span>}
+        <PendingNote p={waiting} fn={fn} compact={compact} />
       </div>
     );
   }
@@ -160,6 +166,7 @@ export function NumberSet({ fn, ctx, compact = false }) {
         Sätt
       </button>
       {!compact && err && <span className="err small">{err}</span>}
+      <PendingNote p={waiting} fn={fn} compact={compact} />
     </form>
   );
 }
@@ -343,7 +350,9 @@ export function ModeWidget({ w, ctx }) {
   const [pending, setPending] = useState(null);
   const [err, setErr] = useState('');
   useEffect(() => setPending(null), [v?.timestamp]);
-  const shown = pending ?? current?.value;
+  const waiting = usePending(fn, ctx);
+  const ordered = waiting?.state === 'waiting' ? modeState(fn, waiting.target)?.value : undefined;
+  const shown = pending ?? ordered ?? current?.value;
   const pick = (s) => {
     if (!write) return setErr('Funktionen saknar topic_write');
     if (s.value === shown) return;
@@ -358,12 +367,13 @@ export function ModeWidget({ w, ctx }) {
     <div className="w-mode">
       <div className="seg" role="radiogroup" aria-label={fnName(fn)}>
         {states.map((s) => (
-          <button key={s.value} type="button" role="radio" aria-checked={s.value === shown} className={`${s.value === shown ? 'on' : ''} ${pending === s.value ? 'pending' : ''}`} onClick={() => pick(s)} disabled={!write}>
+          <button key={s.value} type="button" role="radio" aria-checked={s.value === shown} className={`${s.value === shown ? 'on' : ''} ${pending === s.value || ordered === s.value ? 'pending' : ''}`} onClick={() => pick(s)} disabled={!write}>
             {s.label}
           </button>
         ))}
       </div>
       <div className="muted small">{err ? <span className="err">{err}</span> : v ? `${v.msg ? `${v.msg}, ` : ''}${formatAge(v.timestamp)}` : 'inget värde'}</div>
+      <PendingNote p={waiting} fn={fn} />
     </div>
   );
 }

@@ -827,3 +827,15 @@ textarea { resize: vertical; min-height: 80px; }
 .share-link { width: 100%; margin: 6px 0; font-size: 12.5px; }
 .profile-form { margin-top: 12px; }
 .tile.locked .tile-body { opacity: 0.6; cursor: not-allowed; }
+
+/* pending: sent to the device, not (yet) reported back */
+.pending-note { display: flex; align-items: center; gap: 6px; font-size: 12.5px; margin-top: 4px; width: 100%; flex-basis: 100%; }
+.pending-note.waiting { color: var(--muted); }
+.pending-note.unconfirmed { color: var(--warn-text); }
+.pending-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; vertical-align: middle; }
+.pending-dot.waiting { background: var(--accent); animation: pending-pulse 1.2s ease-in-out infinite; }
+.pending-dot.unconfirmed { background: var(--status-warn); }
+@keyframes pending-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .pending-dot.waiting { animation: none; } }
+.toggle-wrap { flex-wrap: wrap; }
+.grid.glass .pending-note { color: inherit; }

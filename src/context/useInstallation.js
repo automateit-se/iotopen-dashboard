@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { lynx, getToken, normTopic } from '../api/lynx.js';
 import { createMqtt, defaultMqttUrl } from '../api/mqtt.js';
 import { config } from '../api/config.js';
-import { buildWidgets, readLayout, readLogo, writeLayout } from '../lib/dashboard.js';
+import { buildWidgets, controlTopic, readLayout, readLogo, writeLayout } from '../lib/dashboard.js';
+import { pendingState, pendingTimeout, sameValue, topicPairs } from '../lib/pending.js';
 import { createLayoutStore } from '../lib/layoutStore.js';
 import { createMqttStore, mqttFilters } from '../lib/mqttWidget.js';
 import { refreshLocalStatus, setLocalBridge } from '../components/LocalBar.jsx';
@@ -53,6 +54,11 @@ export function useInstallation(iid) {
   // the topics whose values are kept (functions' read topics and the edge client's status): nothing else that
   // arrives, e.g. under an MQTT widget's wildcard, grows the store of values
   const knownRef = useRef(new Set());
+  // pending: the functions' read/write pairs by read topic, the writes a read has confirmed since (write topic ->
+  // time of the write), and the confirmations already looked up in the log (see pendingOf)
+  const pairsByRead = useRef(new Map());
+  const acks = useRef(new Map());
+  const looked = useRef(new Set());
 
   // the layout file: read, compared and written (queued) in one place, per installation
   const layoutStore = useMemo(
@@ -81,9 +87,11 @@ export function useInstallation(iid) {
     const i = instRef.current;
     const r = rawRef.current;
     if (!i || !r || !mqttRef.current) return;
-    const topics = r.functions
-      .flatMap((f) => [f.meta?.topic_read, f.meta?.topic_read_onoff])
-      .filter(Boolean)
+    // read topics for the values, write topics for what was ordered (pending, see lib/pending.js)
+    const pairs = r.functions.flatMap((f) => topicPairs(f, controlTopic).map((p) => ({ ...p, fn: f, read: normTopic(p.read), write: normTopic(p.write) })));
+    pairsByRead.current = new Map();
+    for (const p of pairs) pairsByRead.current.set(p.read, [...(pairsByRead.current.get(p.read) || []), p]);
+    const topics = [...new Set([...r.functions.flatMap((f) => [f.meta?.topic_read, f.meta?.topic_read_onoff]).filter(Boolean), ...pairs.map((p) => p.write)])]
       .map((t) => `${i.client_id}/${normTopic(t)}`);
     const widgetTopics = filtersRef.current.map((t) => `${i.client_id}/${t}`);
     const bridge = `${i.client_id}/${BRIDGE_STATUS}`;
@@ -201,6 +209,11 @@ export function useInstallation(iid) {
         timestamp: Number(payload?.timestamp) || (retained && byTopic.current.get(m[2])?.timestamp) || Date.now() / 1000,
       };
       byTopic.current.set(m[2], entry);
+      // a read that shows what was last written confirms it (it may change again later, e.g. by hand)
+      for (const p of pairsByRead.current.get(m[2]) || []) {
+        const w = byTopic.current.get(p.write);
+        if (w && sameValue(p.fn, w.value, entry.value, p.kind) && entry.timestamp >= (w.timestamp || 0) - 2) acks.current.set(p.write, w.timestamp);
+      }
       listeners.current.forEach((fn) => fn(entry));
       scheduleTick();
     },
@@ -210,6 +223,8 @@ export function useInstallation(iid) {
   // initial load
   useEffect(() => {
     byTopic.current = new Map();
+    acks.current = new Map();
+    looked.current = new Set();
     mqttStore.current.clear();
     instRef.current = null;
     rawRef.current = null;
@@ -297,14 +312,51 @@ export function useInstallation(iid) {
   const publish = useCallback((topicWrite, value, msg = '') => {
     const i = instRef.current;
     if (!i || !mqttRef.current || edgeBlocks(topicWrite)) return false;
-    return mqttRef.current.publish(`${i.client_id}/${normTopic(topicWrite)}`, { value: Number.isFinite(Number(value)) ? Number(value) : value, timestamp: Math.floor(Date.now() / 1000), ...(msg ? { msg } : {}) });
-  }, [edgeBlocks]);
+    const payload = { value: Number.isFinite(Number(value)) ? Number(value) : value, timestamp: Math.floor(Date.now() / 1000), ...(msg ? { msg } : {}) };
+    const sent = mqttRef.current.publish(`${i.client_id}/${normTopic(topicWrite)}`, payload);
+    // what was ordered, at once: pending does not wait for the broker to echo it
+    if (sent) {
+      byTopic.current.set(normTopic(topicWrite), { topic: normTopic(topicWrite), ...payload, timestamp: Date.now() / 1000 });
+      scheduleTick();
+    }
+    return sent;
+  }, [edgeBlocks, scheduleTick]);
 
   /** Why the last publish was refused, for the widget's error line. */
   const notSent = useCallback(() => (edgeRef.current?.up === false && !config.local ? EDGE_NOT_SENT : 'Ingen MQTT-anslutning'), []);
 
   const valueOfTopic = useCallback((topic) => (topic ? byTopic.current.get(normTopic(topic)) || null : null), []);
   const valueOf = useCallback((fn) => valueOfTopic(fn?.meta?.topic_read), [valueOfTopic]);
+
+  /**
+   * The pending state of a function ('main', or 'onoff' for a dimmer's on/off), see lib/pending.js. An unconfirmed
+   * write this page has not seen confirmed may have been confirmed before it was opened: the read topic's log
+   * since the write is looked up once.
+   */
+  const pendingOf = useCallback(
+    (fn, kind = 'main') => {
+      const pair = topicPairs(fn, controlTopic).find((p) => p.kind === kind);
+      if (!pair) return null;
+      const read = byTopic.current.get(normTopic(pair.read)) || null;
+      const write = byTopic.current.get(normTopic(pair.write)) || null;
+      const p = pendingState(fn, { read, write, kind, acked: acks.current.get(normTopic(pair.write)) ?? null, timeout: pendingTimeout(fn) });
+      const key = `${normTopic(pair.write)}|${write?.timestamp}`;
+      if (p?.state === 'unconfirmed' && !looked.current.has(key)) {
+        looked.current.add(key);
+        lynx
+          .log(iid, { from: Math.floor(p.sentAt) - 2, to: Math.ceil(Date.now() / 1000), topics: [normTopic(pair.read)], limit: 500 })
+          .then((res) => {
+            if ((res?.data || []).some((e) => sameValue(fn, e.value, write.value, kind))) {
+              acks.current.set(normTopic(pair.write), write.timestamp);
+              scheduleTick();
+            }
+          })
+          .catch(() => {});
+      }
+      return p;
+    },
+    [iid, scheduleTick],
+  );
 
   /** MQTT widgets: latest message per topic matching a filter, the newest of them, and the recent log. */
   const mqtt = useMemo(
@@ -318,5 +370,5 @@ export function useInstallation(iid) {
 
   const widgets = useMemo(() => (raw ? buildWidgets(raw, layout) : []), [raw, layout]);
 
-  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, onLive, publish, notSent, edge, mqtt, reload: load, fileVersion };
+  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, onLive, publish, notSent, edge, mqtt, reload: load, fileVersion };
 }

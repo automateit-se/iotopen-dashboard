@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PENDING_LORA, PENDING_META, pendingTimeout } from '../lib/pending.js';
 import { Modal, Field, errText } from './Modal.jsx';
 import { Icon, ICON_NAMES } from './icons.jsx';
 import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
@@ -90,6 +91,9 @@ const LONG_STATE_TEXT = 40;
  * Edits one widget (or creates one from a candidate when `isNew`).
  * Simple settings go to the object's metadata, size and technical parameters to the layout file.
  */
+/** Widget types that send to the function and wait for it to report back (see lib/pending.js). */
+const PENDING_TYPES = ['switch', 'number', 'mode'];
+
 export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, extra = false, seed = null, onSave, onRemove, onClose, iid, clientId, current, valueOf }) {
   // a copy starts from the source widget's look and control settings (seed), on top of the target's own metadata
   const m = { ...(obj.meta || {}), ...(seed || {}) };
@@ -158,6 +162,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
   const [press, setPress] = useState(m[OBJ_META.press] || '');
   const [release, setRelease] = useState(m[OBJ_META.release] || '');
   const [pressDelay, setPressDelay] = useState(m[OBJ_META.press_delay] || '');
+  const [pendingWait, setPendingWait] = useState(m[PENDING_META] || '');
   const [releaseDelay, setReleaseDelay] = useState(m[OBJ_META.release_delay] || '');
   // advanced control (switch/button): msg with the value, and another topic; hidden until "Avancerat" is ticked
   const [msgA, setMsgA] = useState(m[OBJ_META.press_msg] || m[OBJ_META.on_msg] || '');
@@ -252,6 +257,10 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
       const pressDelayText = secondsOf(pressDelay, 'Tillslagsfördröjning');
       const delayText = secondsOf(releaseDelay, 'Frånslagsfördröjning');
       if (delayText && !release.trim()) throw new Error('Frånslagsfördröjning kräver ett värde vid släpp (dashboard.release), t.ex. 0.');
+      // pending: seconds to wait for the device's confirmation (0-86400), empty = the default
+      const waitText = kind === 'function' && PENDING_TYPES.includes(type) ? String(pendingWait).trim().replace(',', '.') : String(m[PENDING_META] || '');
+      if (waitText && !(Number(waitText) >= 0 && Number(waitText) <= 86400)) throw new Error('Väntetid på bekräftelse: ange sekunder mellan 0 och 86400, eller lämna tomt.');
+      const wait = kind === 'function' ? { [PENDING_META]: waitText } : {};
       const adv =
         kind === 'function' && type === 'button'
           ? { press_msg: on ? msgA.trim() : '', release_msg: on ? msgB.trim() : '', press_delay: pressDelayText, release_delay: delayText, topic: t }
@@ -277,7 +286,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
       const changed = changedLimits(listed, limitEdits);
       for (const [f, src] of changed) if (parseLimits(src).error) throw new Error(`Gränsvärden för ${fnName(f)}: ${parseLimits(src).error}`);
       for (const [f, src] of changed) await writeObjectMeta(iid, 'function', f, { [STATUS_META.limits]: src });
-      await onSave({ widget: type, nickname: nickname.trim(), ...(several ? {} : { color: color.trim() }), icon, ...vis, ...lim, ...st, ...btn, ...adv }, params);
+      await onSave({ widget: type, nickname: nickname.trim(), ...(several ? {} : { color: color.trim() }), icon, ...vis, ...lim, ...st, ...btn, ...adv, ...wait }, params);
     } catch (e) {
       setError(errText(e));
       setBusy(false);
@@ -683,6 +692,14 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
             </select>
           </Field>
         </>
+      )}
+      {kind === 'function' && PENDING_TYPES.includes(type) && (
+        <Field
+          label="Väntetid på bekräftelse, s (dashboard.pending)"
+          help={`Så länge väntar widgeten på att enheten rapporterar det som skickats, och visar "Väntar". Därefter "Ej bekräftad" om enheten rapporterar något annat. Tomt = ${pendingTimeout({ ...obj, meta: { ...m, [PENDING_META]: '' } })} s${pendingTimeout({ ...obj, meta: { ...m, [PENDING_META]: '' } }) === PENDING_LORA ? ' (LoRa: enheten tar bara emot när den själv skickar)' : ''}. 0 = enheten rapporterar inte tillbaka.`}
+        >
+          <input value={pendingWait} onChange={(e) => setPendingWait(e.target.value)} inputMode="decimal" placeholder={String(pendingTimeout({ ...obj, meta: { ...m, [PENDING_META]: '' } }))} />
+        </Field>
       )}
       {kind === 'function' && (type === 'switch' || type === 'button') && (
         <>
