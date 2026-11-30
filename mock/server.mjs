@@ -46,6 +46,9 @@ const installations = [
 ].map((i) => ({ capabilities: [], assigned: true, users: [1], notes: '', meta: {}, protected_meta: {}, ...i }));
 
 const devices = [];
+// schedules: the edge app Schemaläggare's (executor automateit) on Kontoret's set point, see below
+const schedules = [];
+let nextScheduleId = 500;
 const functions = [];
 const statuses = new Map(); // `${iid}|${topic}` -> entry
 const logs = [];
@@ -207,6 +210,12 @@ function signal(iid, topic, gen) {
   fn(iid, hall, 'text', 'Termostat hall Läge', `${tp}/mode`, { topic_write: `set/${tp}/mode`, 'ha.hvac_modes': 'off,heat,auto', 'ha.part': 'mode' });
   fn(iid, hall, 'text', 'Termostat hall Drift', `${tp}/action`, { 'ha.part': 'action' });
   thermostats.set(tp, { iid, client: 5001 });
+  // the edge app Schemaläggare: its status function, and a week schedule for the hall thermostat's set point
+  fn(iid, null, 'scheduler_status', 'Schemaläggare', 'obj/automateit/scheduler/status', { state_running: '0', text_running: 'Igång', state_paused: '1', text_paused: 'Pausad, tiden är inte känd', state_offline: '2', text_offline: 'Igång med sparade scheman' });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/automateit/scheduler/status', value: 0, msg: 'Tiden kommer från gatewayens klocka (RTC) · 3 scheman · Europe/Stockholm', timestamp: now() - 60 });
+  for (const [minute, hour, dow, value] of [['30', '6', '1,2,3,4,5', 21], ['0', '8', '0,6', 21], ['0', '22', '*', 19]]) {
+    schedules.push({ id: nextScheduleId++, installation_id: iid, active: true, executor: 'automateit', minute, hour, day_of_month: '*', month: '*', day_of_week: dow, topic: `set/${tp}/target`, value, created_at: now(), updated_at: now() });
+  }
   // a thermostat that does not take a new set point (pending: "Ej bekräftad" after 8 s)
   const cellar = dev(iid, 'climate', 'Termostat källare', { 'dashboard.widget': 'thermostat' });
   const cp = 'obj/ha/climate/cellar';
@@ -517,6 +526,29 @@ async function api(req, res, url) {
       log(`user ${u.id}`);
       return send(res, 200, { message: 'Deleted' });
     }
+  }
+  // ---- schedules (like IoT Open: any executor name; evt/schedule/updated on every change) ----
+  if (seg[2] === 'schedule') {
+    const i = installations.find((x) => x.id === Number(seg[3]));
+    if (!i) return send(res, 404, { message: 'Not found' });
+    const changed = () => mqttPublish(`${i.client_id}/evt/schedule/updated`, {});
+    const id = Number(seg[4]);
+    if (m === 'GET' && !seg[4]) {
+      const ex = url.searchParams.get('executor');
+      return send(res, 200, schedules.filter((s) => s.installation_id === i.id && (!ex || ex === 'all' || s.executor === ex)));
+    }
+    const s = schedules.find((x) => x.id === id && x.installation_id === i.id);
+    if (m === 'GET') return s ? send(res, 200, s) : send(res, 404, { message: 'Not found' });
+    if (keyPerms) return send(res, 403, { message: 'Forbidden' });
+    if (m === 'POST' && !seg[4]) {
+      const b = json();
+      const n = { minute: '*', hour: '*', day_of_month: '*', month: '*', day_of_week: '*', executor: '', ...b, id: nextScheduleId++, installation_id: i.id, created_at: now(), updated_at: now() };
+      schedules.push(n); log(`schedule ${n.id} ${n.executor} ${n.minute} ${n.hour} ${n.day_of_week} ${n.topic}=${n.value}`); changed();
+      return send(res, 200, n);
+    }
+    if (!s) return send(res, 404, { message: 'Not found' });
+    if (m === 'PUT') { Object.assign(s, json(), { id: s.id, installation_id: i.id, updated_at: now() }); log(`schedule ${s.id} ${s.minute} ${s.hour} ${s.day_of_week} ${s.topic}=${s.value} active=${s.active}`); changed(); return send(res, 200, s); }
+    if (m === 'DELETE') { schedules.splice(schedules.indexOf(s), 1); log(`schedule ${s.id}`); changed(); return send(res, 200, { message: 'Deleted' }); }
   }
   if (p === '/api/v2/installationinfo') return send(res, 200, installations.filter((i) => assignedTo(me, i.id)).map(({ id, name, client_id, organization_id, capabilities, assigned, notes }) => ({ id, name, client_id, organization_id, capabilities, assigned, notes })));
   if (seg[2] === 'installation') {

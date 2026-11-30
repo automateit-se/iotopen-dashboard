@@ -4,6 +4,7 @@ import { createMqtt, defaultMqttUrl } from '../api/mqtt.js';
 import { config } from '../api/config.js';
 import { buildWidgets, controlTopic, readLayout, readLogo, writeLayout } from '../lib/dashboard.js';
 import { pendingState, pendingTimeout, sameValue, topicPairs } from '../lib/pending.js';
+import { EXECUTOR } from '../lib/schedule.js';
 import { createLayoutStore } from '../lib/layoutStore.js';
 import { createMqttStore, mqttFilters } from '../lib/mqttWidget.js';
 import { refreshLocalStatus, setLocalBridge } from '../components/LocalBar.jsx';
@@ -16,7 +17,8 @@ const STRUCTURE_DEBOUNCE_MS = 1000; // bulk edits emit many evt/*/updated – re
 const STRUCTURE_EVENTS = ['evt/functionx/updated', 'evt/devicex/updated'];
 const INSTALLATION_EVENT = 'evt/installation/updated';
 const FILE_EVENT = 'evt/file/updated';
-const EVENTS = [...STRUCTURE_EVENTS, INSTALLATION_EVENT, FILE_EVENT];
+const SCHEDULE_EVENT = 'evt/schedule/updated'; // a schedule was added, changed or removed (checked against Lynx)
+const EVENTS = [...STRUCTURE_EVENTS, INSTALLATION_EVENT, FILE_EVENT, SCHEDULE_EVENT];
 
 /**
  * Everything for one installation:
@@ -41,6 +43,10 @@ export function useInstallation(iid) {
   const [tick, setTick] = useState(0); // bumps when values change (throttled)
   const [logo, setLogo] = useState(null); // object URL of dashboard-logo.png, null = IoT Open default
   const [edge, setEdge] = useState(null); // { up, since } of the edge client, null until its bridge has said
+  // schedules for the edge app Schemaläggare: read only once a schedule widget is on the dashboard
+  const [schedules, setSchedules] = useState(null);
+  const [schedulesError, setSchedulesError] = useState(null);
+  const wantSchedules = useRef(false);
   const edgeRef = useRef(null);
 
   const byTopic = useRef(new Map());
@@ -148,6 +154,16 @@ export function useInstallation(iid) {
     }
   }, [iid]);
 
+  /** The installation's schedules for the edge app (lib/schedule.js); kept when a read fails. */
+  const reloadSchedules = useCallback(async () => {
+    try {
+      setSchedules((await lynx.schedules(iid, EXECUTOR)) || []);
+      setSchedulesError(null);
+    } catch (e) {
+      setSchedulesError(e);
+    }
+  }, [iid]);
+
   /** Layout file only; shown only when its content changed, and only once no own save is queued. */
   const reloadLayout = useCallback(() => layoutStore.refresh(), [layoutStore]);
 
@@ -197,6 +213,7 @@ export function useInstallation(iid) {
       if (!m[2].startsWith('evt/')) mqttStore.current.add(m[2], text, { retained, filters: filtersRef.current });
       if (STRUCTURE_EVENTS.includes(m[2])) return debounce('structure', () => load({ withLayout: false, quiet: true }));
       if (m[2] === INSTALLATION_EVENT) return debounce('installation', reloadInstallation);
+      if (m[2] === SCHEDULE_EVENT) return wantSchedules.current ? debounce('schedule', reloadSchedules) : undefined;
       if (m[2] === FILE_EVENT) return debounce('file', () => (reloadLayout(), reloadLogo(), setFileVersion((n) => n + 1)));
       // a topic only an MQTT widget listens to: the widget's store above has it
       if (!knownRef.current.has(m[2])) return scheduleTick();
@@ -217,7 +234,7 @@ export function useInstallation(iid) {
       listeners.current.forEach((fn) => fn(entry));
       scheduleTick();
     },
-    [load, reloadInstallation, reloadLayout, reloadLogo, scheduleTick], // eslint-disable-line react-hooks/exhaustive-deps
+    [load, reloadInstallation, reloadLayout, reloadLogo, reloadSchedules, scheduleTick], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   // initial load
@@ -225,6 +242,9 @@ export function useInstallation(iid) {
     byTopic.current = new Map();
     acks.current = new Map();
     looked.current = new Set();
+    wantSchedules.current = false;
+    setSchedules(null);
+    setSchedulesError(null);
     mqttStore.current.clear();
     instRef.current = null;
     rawRef.current = null;
@@ -265,9 +285,10 @@ export function useInstallation(iid) {
    */
   const reloadAll = useCallback(() => {
     load({ quiet: true });
+    if (wantSchedules.current) reloadSchedules();
     setFileVersion((n) => n + 1);
     reloadLogo();
-  }, [load, reloadLogo]);
+  }, [load, reloadLogo, reloadSchedules]);
 
   // REST polling only while MQTT is not live; after a reconnect, re-read so nothing is missed
   const liveRef = useRef(liveState);
@@ -370,5 +391,14 @@ export function useInstallation(iid) {
 
   const widgets = useMemo(() => (raw ? buildWidgets(raw, layout) : []), [raw, layout]);
 
-  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, onLive, publish, notSent, edge, mqtt, reload: load, fileVersion };
+  // the schedules are read the first time a schedule widget is on the dashboard (then kept up to date by events)
+  const hasSchedule = widgets.some((w) => w.type === 'schedule');
+  useEffect(() => {
+    if (hasSchedule && !wantSchedules.current) {
+      wantSchedules.current = true;
+      reloadSchedules();
+    }
+  }, [hasSchedule, reloadSchedules]);
+
+  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, schedules, schedulesError, reloadSchedules, onLive, publish, notSent, edge, mqtt, reload: load, fileVersion };
 }
