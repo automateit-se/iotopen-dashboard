@@ -47,7 +47,7 @@ test('an edited row becomes an IoT Open schedule for the edge app', () => {
 });
 
 test('problems with a row, in words', () => {
-  assert.equal(S.rowProblem({ simple: true, time: '25:00', days: [1], value: 1 }), 'Ange en tid, t.ex. 06:30.');
+  assert.equal(S.rowProblem({ simple: true, time: '25:00', days: [1], value: 1 }), 'Ange en tid med 24 timmar, t.ex. 06:30 eller 18:00.');
   assert.equal(S.rowProblem({ simple: true, time: '06:30', days: [], value: 1 }), 'Välj minst en dag.');
   assert.equal(S.rowProblem({ simple: true, time: '06:30', days: [1], value: 'varmt' }), 'Ange ett värde.');
   assert.equal(S.rowProblem({ simple: true, time: '06:30', days: [1], value: '19,5' }), '');
@@ -124,4 +124,14 @@ test("the gateway's time: seconds/1000 or milliseconds read right, a clock that 
   assert.equal(unset.diffText, '−57 år');
   const days = S.timeView(S.parseTimeAnswer({ value: now / 1000 - 3 * 86400, msg }), now, now);
   assert.equal(days.diffText, '−3 dygn');
+});
+
+test('times are typed in 24 hours, in a few ways', () => {
+  for (const [typed, time] of [['06:30', '06:30'], ['6:30', '06:30'], ['6.30', '06:30'], ['630', '06:30'], ['0630', '06:30'], ['18', '18:00'], [' 7 ', '07:00'], ['23:59', '23:59'], ['0', '00:00'], ['18h30', '18:30']]) {
+    assert.equal(S.normalizeTime(typed), time, typed);
+  }
+  for (const bad of ['24:00', '12:60', '6:3', '6:30 PM', 'abc', '', '12345', '18,5']) assert.equal(S.normalizeTime(bad), null, bad);
+  // a row with a time typed short is saved in full
+  const s = S.rowSchedule({ time: '630', days: [1], value: 21, active: true }, 'set/x');
+  assert.deepEqual([s.hour, s.minute], ['6', '30']);
 });

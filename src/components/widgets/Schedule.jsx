@@ -5,7 +5,7 @@ import { lynx } from '../../api/lynx.js';
 import { formatValue, stateMap } from '../../lib/format.js';
 import { fnName, unitOf, writeTopic } from '../../lib/dashboard.js';
 import { isMode, modeStates } from '../../lib/mode.js';
-import { ALL_DAYS, DAYS, SCHEDULER_TYPE, SCHEDULER_URL, WEEKDAYS, WEEKEND, daysText, nextRun, parseTimeAnswer, rowProblem, scheduleChanges, scheduleRows, schedulerState, timeView, whenText } from '../../lib/schedule.js';
+import { ALL_DAYS, DAYS, SCHEDULER_TYPE, SCHEDULER_URL, WEEKDAYS, WEEKEND, daysText, nextRun, normalizeTime, parseTimeAnswer, rowProblem, scheduleChanges, scheduleRows, schedulerState, timeView, whenText } from '../../lib/schedule.js';
 
 /** The values a function can be given: [{ value, label }] for states and modes, or null for a number. */
 function choices(fn) {
@@ -174,7 +174,11 @@ function ScheduleEditor({ fn, topic, rows: initial, iid, ctx, onClose }) {
   const [rows, setRows] = useState(() => initial.map((r) => ({ ...r, days: [...r.days], value: String(r.value) })));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const set = (i, patch) => setRows((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  // an error about the rows goes when they are changed
+  const set = (i, patch) => {
+    setError('');
+    setRows((list) => list.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  };
   const toggleDay = (i, d) => set(i, { days: rows[i].days.includes(d) ? rows[i].days.filter((x) => x !== d) : [...rows[i].days, d] });
   const add = () =>
     setRows((list) => [...list, { id: undefined, simple: true, active: true, days: [...ALL_DAYS], time: '07:00', value: String(opts ? opts[0].value : (current ?? '')) }]);
@@ -245,7 +249,19 @@ function ScheduleEditor({ fn, topic, rows: initial, iid, ctx, onClose }) {
                     ))}
                   </div>
                 </div>
-                <input type="time" value={r.time} step="60" onChange={(e) => set(i, { time: e.target.value })} aria-label={`Tid, rad ${i + 1}`} />
+                {/* 24 hours whatever the browser's language (its own time field shows AM/PM in English) */}
+                <input
+                  className="sched-time-input"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={5}
+                  placeholder="07:00"
+                  value={r.time}
+                  onChange={(e) => set(i, { time: e.target.value })}
+                  onBlur={() => normalizeTime(r.time) && set(i, { time: normalizeTime(r.time) })}
+                  aria-label={`Tid (24 timmar), rad ${i + 1}`}
+                  aria-invalid={!normalizeTime(r.time)}
+                />
                 {opts ? (
                   <select value={r.value} onChange={(e) => set(i, { value: e.target.value })} aria-label={`Värde, rad ${i + 1}`}>
                     {opts.map((o) => (
