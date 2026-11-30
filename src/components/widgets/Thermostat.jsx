@@ -369,7 +369,8 @@ export function ThermostatWidget({ w, ctx, iid }) {
       )}
       {graph && <ThermoGraph t={t} ctx={ctx} iid={iid} hours={Number(w.layout.hours) || 24} tempColor={tempColor} zones={zones} current={num(curV)} target={shown} reported={tgtV ? { value: num(tgtV), ts: tgtV.timestamp } : null} />}
       <div className="muted small thermo-status">
-        <span>{[action ? actionText(action) : '', lastTs ? formatAge(lastTs) : ''].filter(Boolean).join(' · ')}</span>
+        {/* when the thermostat last reported anything (not when a value was sent: that is on the pending mark) */}
+        <span>{[action ? actionText(action) : '', lastTs ? `${action ? 'rapporterade' : 'Rapporterade'} ${formatAge(lastTs)}` : ''].filter(Boolean).join(' · ')}</span>
         <PendingChip p={tgtWait} fn={t.target} what="Börvärde" />
         <PendingChip p={modeWait} fn={t.mode} what="Läge" label={(m) => modeText(m)} />
       </div>
