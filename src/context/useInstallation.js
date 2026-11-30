@@ -4,7 +4,7 @@ import { createMqtt, defaultMqttUrl } from '../api/mqtt.js';
 import { config } from '../api/config.js';
 import { buildWidgets, controlTopic, readLayout, readLogo, writeLayout } from '../lib/dashboard.js';
 import { pendingState, pendingTimeout, sameValue, topicPairs } from '../lib/pending.js';
-import { EXECUTOR } from '../lib/schedule.js';
+import { EXECUTOR, TIME_ASK, TIME_REPLY, TIME_WAIT_MS } from '../lib/schedule.js';
 import { createLayoutStore } from '../lib/layoutStore.js';
 import { createMqttStore, mqttFilters } from '../lib/mqttWidget.js';
 import { refreshLocalStatus, setLocalBridge } from '../components/LocalBar.jsx';
@@ -47,6 +47,8 @@ export function useInstallation(iid) {
   const [schedules, setSchedules] = useState(null);
   const [schedulesError, setSchedulesError] = useState(null);
   const wantSchedules = useRef(false);
+  // questions about the gateway's time waiting for their answer: id -> resolve
+  const timeAsks = useRef(new Map());
   const edgeRef = useRef(null);
 
   const byTopic = useRef(new Map());
@@ -102,7 +104,7 @@ export function useInstallation(iid) {
     const widgetTopics = filtersRef.current.map((t) => `${i.client_id}/${t}`);
     const bridge = `${i.client_id}/${BRIDGE_STATUS}`;
     knownRef.current = new Set([...topics.map(normTopic), BRIDGE_STATUS]);
-    mqttRef.current.setSubscriptions([...topics, ...widgetTopics, ...EVENTS.map((e) => `${i.client_id}/${e}`), bridge]);
+    mqttRef.current.setSubscriptions([...topics, ...widgetTopics, ...EVENTS.map((e) => `${i.client_id}/${e}`), bridge, `${i.client_id}/${TIME_REPLY}`]);
   }, []);
 
   /** Reads structure + values (+ layout unless skipped). Newer live values are kept. */
@@ -200,6 +202,12 @@ export function useInstallation(iid) {
     (fullTopic, payload, { retained = false, text = '' } = {}) => {
       const m = /^(\d+)\/(.*)$/.exec(fullTopic);
       if (!m || String(instRef.current?.client_id) !== m[1]) return;
+      // the edge app Schemaläggare's answer about the gateway's time (see askGatewayTime)
+      if (m[2] === TIME_REPLY) {
+        const id = String(payload?.msg ?? '').split(';')[0];
+        timeAsks.current.get(id)?.(payload);
+        return;
+      }
       if (m[2] === BRIDGE_STATUS) {
         const next = nextEdge(edgeRef.current, payload);
         if (next !== edgeRef.current) {
@@ -343,6 +351,33 @@ export function useInstallation(iid) {
     return sent;
   }, [edgeBlocks, scheduleTick]);
 
+  /**
+   * Asks the edge app Schemaläggare for the gateway's time. Resolves { payload, sent, received } (this device's
+   * clock in ms), or rejects with a reason in Swedish: not sent (MQTT, the edge client offline) or no answer.
+   */
+  const askGatewayTime = useCallback(
+    () =>
+      new Promise((resolve, reject) => {
+        const id = Math.random().toString(36).slice(2, 10);
+        const sent = Date.now();
+        const timer = setTimeout(() => {
+          timeAsks.current.delete(id);
+          reject(new Error(`Gatewayen svarade inte inom ${TIME_WAIT_MS / 1000} s. Edge-klienten kan vara offline.`));
+        }, TIME_WAIT_MS);
+        timeAsks.current.set(id, (payload) => {
+          clearTimeout(timer);
+          timeAsks.current.delete(id);
+          resolve({ payload, sent, received: Date.now() });
+        });
+        if (!publish(TIME_ASK, sent, id)) {
+          clearTimeout(timer);
+          timeAsks.current.delete(id);
+          reject(new Error(edgeRef.current?.up === false ? 'Edge-klienten är offline: frågan kan inte skickas.' : 'Ingen MQTT-anslutning: frågan kan inte skickas.'));
+        }
+      }),
+    [publish],
+  );
+
   /** Why the last publish was refused, for the widget's error line. */
   const notSent = useCallback(() => (edgeRef.current?.up === false && !config.local ? EDGE_NOT_SENT : 'Ingen MQTT-anslutning'), []);
 
@@ -400,5 +435,5 @@ export function useInstallation(iid) {
     }
   }, [hasSchedule, reloadSchedules]);
 
-  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, schedules, schedulesError, reloadSchedules, onLive, publish, notSent, edge, mqtt, reload: load, fileVersion };
+  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, schedules, schedulesError, reloadSchedules, askGatewayTime, onLive, publish, notSent, edge, mqtt, reload: load, fileVersion };
 }
