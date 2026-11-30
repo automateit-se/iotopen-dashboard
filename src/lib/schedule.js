@@ -109,7 +109,7 @@ export function scheduleRows(schedules, topic, executor = EXECUTOR) {
 
 /** The IoT Open schedule for an edited row. */
 export function rowSchedule(row, topic, executor = EXECUTOR) {
-  const [h, m] = String(row.time).split(':').map(Number);
+  const [h, m] = String(normalizeTime(row.time) ?? row.time).split(':').map(Number);
   return {
     ...(row.raw || {}),
     active: row.active !== false,
@@ -124,10 +124,26 @@ export function rowSchedule(row, topic, executor = EXECUTOR) {
   };
 }
 
+/**
+ * A time as typed, in 24-hour form "HH:MM", or null: "6:30", "6.30", "630", "0630", "18" (18:00), "18,5" is not a
+ * time. The browser's own time field follows its language (AM/PM in English), so the editor has a text field.
+ */
+export function normalizeTime(text) {
+  const s = String(text ?? '')
+    .trim()
+    .replace(/[.,;h ]/gi, ':');
+  const m = /^(\d{1,2})(?::(\d{2}))?$/.exec(s) || /^(\d{1,2})(\d{2})$/.exec(s);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = m[2] === undefined ? 0 : Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
 /** What is wrong with an edited row, in words, or ''. */
 export function rowProblem(row) {
   if (!row.simple) return '';
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(row.time))) return 'Ange en tid, t.ex. 06:30.';
+  if (!normalizeTime(row.time)) return 'Ange en tid med 24 timmar, t.ex. 06:30 eller 18:00.';
   if (!row.days?.length) return 'Välj minst en dag.';
   if (row.value === '' || row.value === null || row.value === undefined || !Number.isFinite(Number(String(row.value).replace(',', '.')))) return 'Ange ett värde.';
   return '';

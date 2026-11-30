@@ -873,7 +873,8 @@ textarea { resize: vertical; min-height: 80px; }
 .sched-rows { display: grid; gap: 10px; margin: 10px 0; }
 .sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
 .sched-row.inactive { opacity: 0.6; }
-.sched-row input[type='time'] { width: 9em; }
+.sched-row .sched-time-input { width: 5.5em; font-variant-numeric: tabular-nums; text-align: center; }
+.sched-row .sched-time-input[aria-invalid='true'] { border-color: var(--danger); }
 .sched-num-wrap { display: inline-flex; align-items: center; gap: 6px; }
 .sched-row .sched-num { width: 6em; }
 .sched-day-pick { display: grid; gap: 4px; }
