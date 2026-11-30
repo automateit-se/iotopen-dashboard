@@ -839,3 +839,15 @@ textarea { resize: vertical; min-height: 80px; }
 @media (prefers-reduced-motion: reduce) { .pending-dot.waiting { animation: none; } }
 .toggle-wrap { flex-wrap: wrap; }
 .grid.glass .pending-note { color: inherit; }
+/* thermostat: pending in the set point's own line and as a mark on the status line */
+.thermo-status { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
+.thermo-wait.waiting { color: var(--accent); }
+.thermo-wait.unconfirmed { color: var(--warn-text); }
+.grid.glass .thermo-wait.waiting { color: inherit; }
+.grid.glass .thermo-wait.unconfirmed { color: var(--status-warn); }
+.thermo-dial-set.pending { opacity: 0.6; }
+.pending-chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.pending-chip .link-btn { display: inline-flex; align-items: center; gap: 6px; color: inherit; }
+.pending-chip.unconfirmed .link-btn { color: var(--warn-text); }
+.grid.glass .pending-chip.unconfirmed .link-btn { color: var(--status-warn); }
+.pending-more { flex-basis: 100%; }
