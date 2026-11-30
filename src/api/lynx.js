@@ -311,6 +311,12 @@ export const lynx = {
   logout: () => request('/api/v2/auth', { method: 'DELETE' }),
   me: () => request('/api/v2/user/me'),
 
+  // ---- schedules (see lib/schedule.js) ----
+  schedules: (iid, executor) => request(`/api/v2/schedule/${iid}${qs({ executor })}`),
+  createSchedule: (iid, body) => request(`/api/v2/schedule/${iid}`, { method: 'POST', body }),
+  updateSchedule: (iid, id, body) => request(`/api/v2/schedule/${iid}/${id}`, { method: 'PUT', body }),
+  deleteSchedule: (iid, id) => request(`/api/v2/schedule/${iid}/${id}`, { method: 'DELETE' }),
+
   // ---- users, roles and keys (sharing, sign-ins) ----
   roles: () => request('/api/v2/role'),
   users: () => request('/api/v2/user'),

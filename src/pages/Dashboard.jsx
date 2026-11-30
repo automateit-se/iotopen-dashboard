@@ -658,7 +658,7 @@ export default function Dashboard({ iid, pageId = '' }) {
                     </>
                   )}
                 </header>
-                <div className="tile-body" inert={locked || undefined} title={locked ? 'Kan inte styras i den här delningen' : undefined}>{C ? <C w={w} ctx={ctx} iid={iid} /> : <div className="muted small">Okänd widgettyp "{w.type}". Giltiga: {Object.keys(WIDGET_LABEL).join(', ')}.</div>}</div>
+                <div className="tile-body" inert={locked || undefined} title={locked ? 'Kan inte styras i den här delningen' : undefined}>{C ? <C w={w} ctx={ctx} iid={iid} admin={admin} /> : <div className="muted small">Okänd widgettyp "{w.type}". Giltiga: {Object.keys(WIDGET_LABEL).join(', ')}.</div>}</div>
               </section>
             );
           })}
