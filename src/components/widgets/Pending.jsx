@@ -42,7 +42,7 @@ export function PendingNote({ p, fn, label, compact = false }) {
         </>
       ) : (
         <>
-          <span className="pending-dot unconfirmed" aria-hidden="true" /> Ej bekräftad: beställt {text(p.target)}, rapporterar {reported}
+          <span className="pending-dot unconfirmed" aria-hidden="true" /> Ej bekräftad: beställt {text(p.target)} ({sentText(p.sentAt)}), rapporterar {reported}
         </>
       )}
     </div>
@@ -58,7 +58,8 @@ export function PendingChip({ p, fn, what = '', label }) {
   if (!p) return null;
   const text = (v) => (label ? label(v) : formatValue(fn, v));
   const reported = p.reported === undefined ? 'inget värde' : text(p.reported);
-  const short = `${what ? `${what} ` : ''}${p.state === 'waiting' ? 'väntar' : 'ej bekräftat'}`;
+  // when it was sent is part of the mark itself, so it shows without a tap
+  const short = `${what ? `${what} ` : ''}${p.state === 'waiting' ? 'väntar' : 'ej bekräftat'} · skickat ${sentText(p.sentAt)}`;
   const long =
     p.state === 'waiting'
       ? `Skickat ${text(p.target)} ${sentText(p.sentAt)}. Väntar på att enheten rapporterar det, den rapporterar nu ${reported}.`
