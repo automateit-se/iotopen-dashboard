@@ -222,6 +222,12 @@ export function parseTimeAnswer(payload) {
  * sent, received: this device's clock (ms) when the question left and the answer came.
  */
 export function timeView(a, sent, received) {
+  // Schemaläggare 0.2.0 sent seconds / 1000 on gateways where edge:time() gives seconds: a value that is right when
+  // scaled by 1000 (or one in milliseconds) is read so. A value far from this device's clock either way is shown as
+  // it is: a clock that is not set (1970) is worth seeing.
+  const mid = (sent + received) / 2;
+  const gateway = [a.gateway, a.gateway * 1000, a.gateway / 1000].find((g) => Math.abs(g * 1000 - mid) < 86400000) ?? a.gateway;
+  a = { ...a, gateway };
   const wall = new Date(a.gateway * 1000 + a.offset * 60000);
   const p = (n) => String(n).padStart(2, '0');
   const sign = a.offset < 0 ? '-' : '+';
@@ -229,8 +235,22 @@ export function timeView(a, sent, received) {
   const m = Math.abs(a.offset) % 60;
   const utc = a.offset === 0 ? 'UTC' : `UTC${sign}${h}${m ? `:${p(m)}` : ''}`;
   const zone = a.zone === 'UTC' ? 'UTC' : `${a.summer ? 'sommartid' : 'vintertid'}, ${utc}`;
-  const diff = Math.round(a.gateway * 1000 - (sent + received) / 2);
+  const diff = Math.round(a.gateway * 1000 - mid);
   const abs = Math.abs(diff);
-  const diffText = abs < 1000 ? 'mindre än 1 s' : abs < 120000 ? `${diff > 0 ? '+' : '−'}${Math.round(abs / 1000)} s` : abs < 7200000 ? `${diff > 0 ? '+' : '−'}${Math.round(abs / 60000)} min` : `${diff > 0 ? '+' : '−'}${Math.round(abs / 3600000)} h`;
-  return { time: `${p(wall.getUTCHours())}:${p(wall.getUTCMinutes())}:${p(wall.getUTCSeconds())}`, date: `${wall.getUTCFullYear()}-${p(wall.getUTCMonth() + 1)}-${p(wall.getUTCDate())}`, zone, diff, diffText, roundTrip: received - sent };
+  const sg = diff > 0 ? '+' : '−';
+  const diffText =
+    abs < 1000
+      ? 'mindre än 1 s'
+      : abs < 120000
+        ? `${sg}${Math.round(abs / 1000)} s`
+        : abs < 7200000
+          ? `${sg}${Math.round(abs / 60000)} min`
+          : abs < 172800000
+            ? `${sg}${Math.round(abs / 3600000)} h`
+            : abs < 730 * 86400000
+              ? `${sg}${Math.round(abs / 86400000)} dygn`
+              : `${sg}${Math.round(abs / (365.25 * 86400000))} år`;
+  // more than half a day apart: the date matters too
+  const time = `${p(wall.getUTCHours())}:${p(wall.getUTCMinutes())}:${p(wall.getUTCSeconds())}`;
+  return { time: abs > 43200000 ? `${wall.getUTCFullYear()}-${p(wall.getUTCMonth() + 1)}-${p(wall.getUTCDate())} ${time}` : time, date: `${wall.getUTCFullYear()}-${p(wall.getUTCMonth() + 1)}-${p(wall.getUTCDate())}`, zone, diff, diffText, roundTrip: received - sent };
 }

@@ -108,3 +108,20 @@ test("the gateway's time: the answer read, its wall clock, zone and difference",
   assert.equal(S.parseTimeAnswer({ value: 'x', msg: 'a;b;c;d;e;f;g' }), null);
   assert.equal(S.parseTimeAnswer({ value: 1, msg: 'too;few' }), null);
 });
+
+test("the gateway's time: seconds/1000 or milliseconds read right, a clock that is not set shown as it is", () => {
+  const now = Date.UTC(2026, 11, 2, 18, 54, 21);
+  const msg = 'q;Europe/Stockholm;60;0;1;continuing;x';
+  // Schemaläggare 0.2.0 on a gateway whose edge:time() gives seconds
+  const bug = S.timeView(S.parseTimeAnswer({ value: now / 1e6, msg }), now, now);
+  assert.equal(bug.time, '19:54:21');
+  assert.equal(bug.diffText, 'mindre än 1 s');
+  const ms = S.timeView(S.parseTimeAnswer({ value: now + 2000, msg }), now, now);
+  assert.equal(ms.diffText, '+2 s');
+  // a clock that is not set: 1970, with the date and the difference in years
+  const unset = S.timeView(S.parseTimeAnswer({ value: 86400 * 20 + 3600, msg }), now, now);
+  assert.equal(unset.time, '1970-01-21 02:00:00');
+  assert.equal(unset.diffText, '−57 år');
+  const days = S.timeView(S.parseTimeAnswer({ value: now / 1000 - 3 * 86400, msg }), now, now);
+  assert.equal(days.diffText, '−3 dygn');
+});
