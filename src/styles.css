@@ -880,3 +880,11 @@ textarea { resize: vertical; min-height: 80px; }
 .sched-presets { display: flex; gap: 12px; }
 .sched-row .icon-btn { margin-left: auto; }
 .field > .type-help { font-weight: 400; }
+.w-schedule { position: relative; }
+.sched-foot .grow { flex: 1; }
+.gw-time { position: absolute; left: 8px; right: 8px; bottom: 44px; z-index: 5; display: grid; gap: 2px; padding: 10px 36px 10px 12px; border-radius: 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); font-size: 14px; }
+.gw-time .icon-btn { position: absolute; top: 6px; right: 6px; }
+.gw-time.warn { border-color: var(--status-warn); }
+.gw-time.error { background: var(--error-bg); color: var(--error-text); }
+.gw-clock { font-size: 18px; font-variant-numeric: tabular-nums; }
+.grid.glass .gw-time { background: rgba(15, 23, 32, 0.92); color: #fff; }

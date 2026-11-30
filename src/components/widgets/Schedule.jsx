@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, errText } from '../Modal.jsx';
 import { Icon } from '../icons.jsx';
 import { lynx } from '../../api/lynx.js';
 import { formatValue, stateMap } from '../../lib/format.js';
 import { fnName, unitOf, writeTopic } from '../../lib/dashboard.js';
 import { isMode, modeStates } from '../../lib/mode.js';
-import { ALL_DAYS, DAYS, SCHEDULER_TYPE, SCHEDULER_URL, WEEKDAYS, WEEKEND, daysText, nextRun, rowProblem, scheduleChanges, scheduleRows, schedulerState, whenText } from '../../lib/schedule.js';
+import { ALL_DAYS, DAYS, SCHEDULER_TYPE, SCHEDULER_URL, WEEKDAYS, WEEKEND, daysText, nextRun, parseTimeAnswer, rowProblem, scheduleChanges, scheduleRows, schedulerState, timeView, whenText } from '../../lib/schedule.js';
 
 /** The values a function can be given: [{ value, label }] for states and modes, or null for a number. */
 function choices(fn) {
@@ -32,6 +32,59 @@ function MissingScheduler() {
   );
 }
 
+const SHOW_MS = 8000; // how long the gateway's time is shown (it is not current for long)
+
+/**
+ * "Gatewayens tid": asks the edge app for its clock and shows it for a few seconds, with how far it is from this
+ * device's clock. A new tap asks again.
+ */
+function GatewayTime({ ctx }) {
+  const [shown, setShown] = useState(null); // { view, answer } | { error } | { asking }
+  useEffect(() => {
+    if (!shown || shown.asking) return undefined;
+    const id = setTimeout(() => setShown(null), shown.error ? SHOW_MS + 4000 : SHOW_MS);
+    return () => clearTimeout(id);
+  }, [shown]);
+  const ask = async () => {
+    setShown({ asking: true });
+    try {
+      const { payload, sent, received } = await ctx.askGatewayTime();
+      const answer = parseTimeAnswer(payload);
+      setShown(answer ? { answer, view: timeView(answer, sent, received) } : { error: 'Svaret från gatewayen gick inte att läsa.' });
+    } catch (e) {
+      setShown({ error: e.message });
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn small" onClick={ask} disabled={shown?.asking}>
+        <Icon name="clock" size={14} /> {shown?.asking ? 'Frågar…' : 'Gatewayens tid'}
+      </button>
+      {shown && !shown.asking && (
+        <div className={`gw-time ${shown.error ? 'error' : shown.answer?.trusted ? '' : 'warn'}`} role="status">
+          <button type="button" className="icon-btn" aria-label="Stäng" onClick={() => setShown(null)}>
+            <Icon name="close" size={14} />
+          </button>
+          {shown.error ? (
+            <span>{shown.error}</span>
+          ) : (
+            <>
+              <div>
+                Gatewayens klocka: <strong className="gw-clock">{shown.view.time}</strong> <span className="muted">({shown.view.zone})</span>
+              </div>
+              <div>{shown.answer.text}</div>
+              <div className="muted small">
+                Skillnad mot din klocka: {shown.view.diffText}
+                {shown.view.roundTrip > 1500 ? ` · svaret tog ${(shown.view.roundTrip / 1000).toFixed(1).replace('.', ',')} s` : ''}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The edge app's status, with its details unfolded on a tap (touch, mouse and keyboard alike). */
 function SchedulerStatus({ ctx }) {
   const [open, setOpen] = useState(false);
@@ -53,7 +106,7 @@ function SchedulerStatus({ ctx }) {
  * A function's schedule: when it gets which value, and the next change. The schedules are IoT Open's own with the
  * executor of the edge app Schemaläggare, which runs them on the gateway (see lib/schedule.js).
  */
-export function ScheduleWidget({ w, ctx, iid, admin }) {
+export function ScheduleWidget({ w, ctx, iid, admin, viewOnly }) {
   const fn = w.obj;
   const topic = writeTopic(fn);
   const [editing, setEditing] = useState(false);
@@ -100,6 +153,9 @@ export function ScheduleWidget({ w, ctx, iid, admin }) {
       {ctx.schedulesError && <div className="err small">Schemat kunde inte läsas: {errText(ctx.schedulesError)}</div>}
       <div className="sched-foot">
         <SchedulerStatus ctx={ctx} />
+        <span className="grow" />
+        {/* the question is an MQTT message: not for a read-only share, and pointless without the edge app */}
+        {!viewOnly && !missing && <GatewayTime ctx={ctx} />}
         {admin && (
           <button type="button" className="btn small" onClick={() => setEditing(true)} disabled={ctx.schedules === null}>
             <Icon name="edit" size={14} /> Ändra schema

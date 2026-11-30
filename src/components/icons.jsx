@@ -29,6 +29,7 @@ const P = {
   mute: 'M11 5 6 9H2v6h4l5 4zM16 9l6 6M22 9l-6 6',
   plus: 'M12 5v14M5 12h14',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
   share: 'M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4',
   minus: 'M5 12h14',
   edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
@@ -39,7 +40,7 @@ const P = {
   logout: 'M9 21H5V3h4M16 17l5-5-5-5M21 12H9',
 };
 
-export const ICON_NAMES = Object.keys(P).filter((k) => !['plus', 'copy', 'share', 'edit', 'close', 'grip', 'settings', 'back', 'logout', 'play', 'pause', 'volume', 'mute'].includes(k));
+export const ICON_NAMES = Object.keys(P).filter((k) => !['plus', 'copy', 'share', 'clock', 'edit', 'close', 'grip', 'settings', 'back', 'logout', 'play', 'pause', 'volume', 'mute'].includes(k));
 
 export function Icon({ name, size = 20, className = '', title }) {
   const d = P[name] || P.device;

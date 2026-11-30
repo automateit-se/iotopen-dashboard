@@ -195,3 +195,42 @@ export function schedulerState(fn, v) {
   if (n === 2) return { level: 'warn', text: 'Igång med sparade scheman', detail };
   return { level: 'ok', text: 'Schemaläggaren igång', detail };
 }
+
+// ---- the gateway's time, on request (edge app Schemaläggare 0.2.0) ---------------------------------------------
+
+/** The question (any message, its msg an id the answer repeats) and the answer (not retained). */
+export const TIME_ASK = 'cmd/automateit/scheduler/time';
+export const TIME_REPLY = 'obj/automateit/scheduler/time';
+/** How long to wait for the answer. */
+export const TIME_WAIT_MS = 10000;
+
+/**
+ * The edge app's answer: { id, gateway (unix seconds with ms), zone, offset (minutes), summer, trusted, state, text },
+ * or null when it is not one. msg = "<id>;<zone>;<offset>;<summer 1/0>;<trusted 1/0>;<state>;<text>".
+ */
+export function parseTimeAnswer(payload) {
+  const value = Number(payload?.value);
+  const parts = String(payload?.msg ?? '').split(';');
+  if (!Number.isFinite(value) || parts.length < 7) return null;
+  const [id, zone, offset, summer, trusted, state, ...text] = parts;
+  return { id, gateway: value, zone, offset: Number(offset) || 0, summer: summer === '1', trusted: trusted === '1', state, text: text.join(';') };
+}
+
+/**
+ * What to show: { time "18:42:07" (the gateway's wall clock), zone "vintertid, UTC+1", diff in ms (the gateway's
+ * clock minus this device's, the round trip taken off: the answer was given halfway), diffText }.
+ * sent, received: this device's clock (ms) when the question left and the answer came.
+ */
+export function timeView(a, sent, received) {
+  const wall = new Date(a.gateway * 1000 + a.offset * 60000);
+  const p = (n) => String(n).padStart(2, '0');
+  const sign = a.offset < 0 ? '-' : '+';
+  const h = Math.floor(Math.abs(a.offset) / 60);
+  const m = Math.abs(a.offset) % 60;
+  const utc = a.offset === 0 ? 'UTC' : `UTC${sign}${h}${m ? `:${p(m)}` : ''}`;
+  const zone = a.zone === 'UTC' ? 'UTC' : `${a.summer ? 'sommartid' : 'vintertid'}, ${utc}`;
+  const diff = Math.round(a.gateway * 1000 - (sent + received) / 2);
+  const abs = Math.abs(diff);
+  const diffText = abs < 1000 ? 'mindre än 1 s' : abs < 120000 ? `${diff > 0 ? '+' : '−'}${Math.round(abs / 1000)} s` : abs < 7200000 ? `${diff > 0 ? '+' : '−'}${Math.round(abs / 60000)} min` : `${diff > 0 ? '+' : '−'}${Math.round(abs / 3600000)} h`;
+  return { time: `${p(wall.getUTCHours())}:${p(wall.getUTCMinutes())}:${p(wall.getUTCSeconds())}`, date: `${wall.getUTCFullYear()}-${p(wall.getUTCMonth() + 1)}-${p(wall.getUTCDate())}`, zone, diff, diffText, roundTrip: received - sent };
+}

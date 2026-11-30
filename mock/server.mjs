@@ -822,6 +822,17 @@ function handleMqtt(c, type, body) {
     const written = { client_id: inst.client_id, installation_id: inst.id, topic: mm[2], value: pl.value, msg: pl.msg || '', timestamp: Number(pl.timestamp) || now() };
     logs.push(written); setStatus(written); mqttBroadcast(written);
     if (edgeDown && full.startsWith('5001/set/')) return console.log('  (edge client offline: lost)');
+    // the edge app Schemaläggare answers a question about its time (its clock 2 s ahead, to show the difference)
+    if (mm[2] === 'cmd/automateit/scheduler/time') {
+      if (edgeDown || !functions.some((f) => f.installation_id === inst.id && f.type === 'scheduler_status')) return;
+      const off = -new Date().getTimezoneOffset(); // the mock's own zone stands in for Europe/Stockholm
+      const jan = -new Date(new Date().getFullYear(), 0, 1).getTimezoneOffset();
+      setTimeout(() => {
+        const t = Date.now() / 1000 + 2;
+        mqttPublish(`${inst.client_id}/obj/automateit/scheduler/time`, { value: t, timestamp: Math.floor(t), msg: `${pl.msg || ''};Europe/Stockholm;${off};${off !== jan ? 1 : 0};1;rtc;Tiden kommer från gatewayens klocka (RTC)` });
+      }, 300);
+      return;
+    }
     const f = functions.find((x) => x.installation_id === inst.id && (x.meta.topic_write === mm[2] || x.meta.topic_write_onoff === mm[2]));
     if (!f) return;
     // pending demo: mock.ignore = the device never takes it, mock.delay = seconds until it reports

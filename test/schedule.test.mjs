@@ -92,3 +92,19 @@ test('the scheduler status', () => {
   assert.equal(S.schedulerState({}, { value: 1 }).text, 'Pausad: tiden är inte känd');
   assert.equal(S.schedulerState({}, { value: 2 }).level, 'warn');
 });
+
+test("the gateway's time: the answer read, its wall clock, zone and difference", () => {
+  const a = S.parseTimeAnswer({ value: Date.UTC(2026, 11, 2, 17, 42, 7) / 1000 + 0.5, msg: 'q1;Europe/Stockholm;60;0;1;synced;Tiden är synkad (NTP)' });
+  assert.deepEqual({ ...a, gateway: undefined }, { id: 'q1', gateway: undefined, zone: 'Europe/Stockholm', offset: 60, summer: false, trusted: true, state: 'synced', text: 'Tiden är synkad (NTP)' });
+  const sent = a.gateway * 1000 - 1500 - 200; // the device is 1.5 s behind the gateway, and the answer took 400 ms
+  const v = S.timeView(a, sent, sent + 400);
+  assert.equal(v.time, '18:42:07');
+  assert.equal(v.zone, 'vintertid, UTC+1');
+  assert.equal(v.diff, 1500);
+  assert.equal(v.diffText, '+2 s');
+  assert.equal(S.timeView({ ...a, summer: true, offset: 120 }, a.gateway * 1000, a.gateway * 1000).zone, 'sommartid, UTC+2');
+  assert.equal(S.timeView(a, a.gateway * 1000 + 300, a.gateway * 1000 + 300).diffText, 'mindre än 1 s');
+  assert.equal(S.timeView(a, a.gateway * 1000 + 3600000, a.gateway * 1000 + 3600000).diffText, '−60 min');
+  assert.equal(S.parseTimeAnswer({ value: 'x', msg: 'a;b;c;d;e;f;g' }), null);
+  assert.equal(S.parseTimeAnswer({ value: 1, msg: 'too;few' }), null);
+});
