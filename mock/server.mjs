@@ -207,6 +207,13 @@ function signal(iid, topic, gen) {
   fn(iid, hall, 'text', 'Termostat hall Läge', `${tp}/mode`, { topic_write: `set/${tp}/mode`, 'ha.hvac_modes': 'off,heat,auto', 'ha.part': 'mode' });
   fn(iid, hall, 'text', 'Termostat hall Drift', `${tp}/action`, { 'ha.part': 'action' });
   thermostats.set(tp, { iid, client: 5001 });
+  // a thermostat that does not take a new set point (pending: "Ej bekräftad" after 8 s)
+  const cellar = dev(iid, 'climate', 'Termostat källare', { 'dashboard.widget': 'thermostat' });
+  const cp = 'obj/ha/climate/cellar';
+  fn(iid, cellar, 'temperature', 'Termostat källare Temperatur', `${cp}/current`, { format: '%.1f °C', unit: '°C', 'ha.part': 'current' });
+  fn(iid, cellar, 'setpoint', 'Termostat källare Börvärde', `${cp}/target`, { topic_write: `set/${cp}/target`, format: '%.1f °C', unit: '°C', min: '5', max: '30', step: '0.5', 'ha.part': 'target', 'dashboard.pending': '8', 'mock.ignore': '1' });
+  fn(iid, cellar, 'text', 'Termostat källare Läge', `${cp}/mode`, { topic_write: `set/${cp}/mode`, 'ha.hvac_modes': 'off,heat', 'ha.part': 'mode' });
+  for (const [topic, value, msg] of [[`${cp}/current`, 14.4, ''], [`${cp}/target`, 5, ''], [`${cp}/mode`, 'heat', 'heat']]) setStatus({ client_id: 5001, installation_id: iid, topic, value, msg, timestamp: now() - 120 });
   // a day schedule for the history: 19 at night, 21 in the morning, 20 during the day, 22.5 in the evening
   const tsp = (ts) => { const h = new Date(ts * 1000).getHours(); return h < 6 ? 19 : h < 9 ? 21 : h < 16 ? 20 : h < 22 ? 22.5 : 19; };
   // the set point is logged only when it changes, like a real thermostat (so a short window may have no value)
@@ -776,10 +783,10 @@ function handleMqtt(c, type, body) {
     if (edgeDown && full.startsWith('5001/set/')) return console.log('  (edge client offline: lost)');
     const f = functions.find((x) => x.installation_id === inst.id && (x.meta.topic_write === mm[2] || x.meta.topic_write_onoff === mm[2]));
     if (!f) return;
-    if (mediaWrite(inst, f, pl)) return;
-    if (thermostatWrite(inst, f, pl)) return;
     // pending demo: mock.ignore = the device never takes it, mock.delay = seconds until it reports
     if (f.meta['mock.ignore']) return console.log('  (device does not answer)');
+    if (mediaWrite(inst, f, pl)) return;
+    if (thermostatWrite(inst, f, pl)) return;
     setTimeout(() => {
       const topic = f.meta.topic_write_onoff === mm[2] ? f.meta.topic_read_onoff : f.meta.topic_read;
       const e = { client_id: inst.client_id, installation_id: inst.id, topic, value: pl.value, msg: '', timestamp: now() };

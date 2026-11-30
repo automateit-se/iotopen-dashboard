@@ -48,3 +48,27 @@ export function PendingNote({ p, fn, label, compact = false }) {
     </div>
   );
 }
+
+/**
+ * A short mark for a status line, "● Ej bekräftad", that unfolds the whole explanation when tapped (touch, mouse
+ * and keyboard alike) and folds it again on the next tap. what: what it is about, e.g. "Börvärde".
+ */
+export function PendingChip({ p, fn, what = '', label }) {
+  const [open, setOpen] = useState(false);
+  if (!p) return null;
+  const text = (v) => (label ? label(v) : formatValue(fn, v));
+  const reported = p.reported === undefined ? 'inget värde' : text(p.reported);
+  const short = `${what ? `${what} ` : ''}${p.state === 'waiting' ? 'väntar' : 'ej bekräftat'}`;
+  const long =
+    p.state === 'waiting'
+      ? `Skickat ${text(p.target)} ${sentText(p.sentAt)}. Väntar på att enheten rapporterar det, den rapporterar nu ${reported}.`
+      : `Skickat ${text(p.target)} ${sentText(p.sentAt)}, men enheten har inte rapporterat det. Den rapporterar ${reported}.`;
+  return (
+    <span className={`pending-chip ${p.state} ${open ? 'open' : ''}`}>
+      <button type="button" className="link-btn small" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className={`pending-dot ${p.state}`} aria-hidden="true" /> {short.charAt(0).toUpperCase() + short.slice(1)}
+      </button>
+      {open && <span className="pending-more">{long}</span>}
+    </span>
+  );
+}

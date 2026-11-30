@@ -7,7 +7,7 @@ import { niceAxis } from '../../lib/sparkline.js';
 import { MiniChart, axisLabel, periodText } from './Sparkline.jsx';
 import { actionText, textValue, dialValueAt, modeText, setpointSegments, stepSetpoint, thermostatFunctions, thermostatModes, zoneFor, zonesOf } from '../../lib/thermostat.js';
 import { Icon } from '../icons.jsx';
-import { PendingNote, usePending } from './Pending.jsx';
+import { PendingChip, usePending } from './Pending.jsx';
 
 const SEND_DELAY = 800; // ms after the last − / + press, so a few presses give one command
 const PENDING_TIMEOUT = 8000; // back to the reported setpoint if the thermostat does not answer
@@ -28,7 +28,7 @@ const arcPath = (a0, a1, r = DIAL.r) => {
   return `M${x0.toFixed(2)},${y0.toFixed(2)} A${r},${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)},${y1.toFixed(2)}`;
 };
 
-function Dial({ value, current, range, color, zone, off, disabled, label, currentFn, valueText, onDrag, onRelease, onStep }) {
+function Dial({ value, current, range, color, zone, wait, off, disabled, label, currentFn, valueText, onDrag, onRelease, onStep }) {
   const ref = useRef(null);
   const [dragging, setDragging] = useState(false);
   const angle = (v) => DIAL.start + ((Math.min(range.max, Math.max(range.min, v)) - range.min) / (range.max - range.min)) * DIAL.sweep;
@@ -88,10 +88,15 @@ function Dial({ value, current, range, color, zone, off, disabled, label, curren
         {has && <circle cx={kx} cy={ky} r={DIAL.width * 0.82} fill={off ? 'var(--muted)' : color} className="thermo-dial-knob" />}
       </svg>
       <div className="thermo-dial-center">
-        <span className="thermo-dial-set" style={{ color: off ? undefined : color }}>
+        <span className={`thermo-dial-set ${wait?.state === 'waiting' ? 'pending' : ''}`} style={{ color: off ? undefined : color }}>
           {off ? 'Av' : valueText}
         </span>
-        {!off && zone && <span className="thermo-dial-zone" style={{ color }}>{zone}</span>}
+        {/* the zone's line tells a set point that is sent but not (yet) reported, see lib/pending.js */}
+        {wait ? (
+          <span className={`thermo-dial-zone thermo-wait ${wait.state}`}>{wait.text}</span>
+        ) : (
+          !off && zone && <span className="thermo-dial-zone" style={{ color }}>{zone}</span>
+        )}
         {currentFn && <span className="muted small">Nu {Number.isFinite(current) ? formatValue(currentFn, current) : '–'}</span>}
       </div>
     </div>
@@ -255,7 +260,11 @@ export function ThermostatWidget({ w, ctx, iid }) {
   const modes = thermostatModes(t.mode);
   if (mode && !modes.includes(mode.toLowerCase()) && !modes.includes(mode)) modes.push(mode);
   const action = textOf(actV);
-  const shown = draft ?? reported;
+  // while the thermostat has not reported a set point that was sent (also by another viewer), it is shown
+  const ordered = tgtWait?.state === 'waiting' ? num({ value: tgtWait.target }) : null;
+  const shown = draft ?? (Number.isFinite(ordered) ? ordered : reported);
+  // the line under the set point (dial: instead of the zone; buttons: instead of "Börvärde")
+  const wait = tgtWait ? { state: tgtWait.state, text: tgtWait.state === 'waiting' ? 'Väntar…' : `Ej bekräftad: ${formatValue(t.target, tgtWait.target)}` } : null;
   const unitFn = t.target || t.current;
   const lastTs = Math.max(curV?.timestamp || 0, tgtV?.timestamp || 0, modeV?.timestamp || 0);
   const zones = zonesOf(w.layout.zones);
@@ -312,6 +321,7 @@ export function ThermostatWidget({ w, ctx, iid }) {
           range={range}
           color={setColor}
           zone={zone?.text}
+          wait={wait}
           off={off}
           disabled={!tgtWrite || off}
           label={`Börvärde för ${w.name}`}
@@ -337,9 +347,9 @@ export function ThermostatWidget({ w, ctx, iid }) {
             <button type="button" className="media-btn" aria-label="Sänk börvärdet" disabled={!tgtWrite || off} onClick={() => press(-1)}>
               <Icon name="minus" size={18} />
             </button>
-            <div className={`thermo-set-val ${draft !== null ? 'pending' : ''}`} title={zone?.text ? `${fnName(t.target)} · ${zone.text}` : fnName(t.target)}>
+            <div className={`thermo-set-val ${draft !== null || wait?.state === 'waiting' ? 'pending' : ''}`} title={zone?.text ? `${fnName(t.target)} · ${zone.text}` : fnName(t.target)}>
               <span style={{ color: setColor }}>{off ? 'Av' : fmt(unitFn, shown)}</span>
-              <span className="muted small">Börvärde</span>
+              {wait ? <span className={`small thermo-wait ${wait.state}`}>{wait.text}</span> : <span className="muted small">Börvärde</span>}
             </div>
             <button type="button" className="media-btn" aria-label="Höj börvärdet" disabled={!tgtWrite || off} onClick={() => press(1)}>
               <Icon name="plus" size={18} />
@@ -359,11 +369,11 @@ export function ThermostatWidget({ w, ctx, iid }) {
       )}
       {graph && <ThermoGraph t={t} ctx={ctx} iid={iid} hours={Number(w.layout.hours) || 24} tempColor={tempColor} zones={zones} current={num(curV)} target={shown} reported={tgtV ? { value: num(tgtV), ts: tgtV.timestamp } : null} />}
       <div className="muted small thermo-status">
-        {[action ? actionText(action) : '', lastTs ? formatAge(lastTs) : ''].filter(Boolean).join(' · ')}
+        <span>{[action ? actionText(action) : '', lastTs ? formatAge(lastTs) : ''].filter(Boolean).join(' · ')}</span>
+        <PendingChip p={tgtWait} fn={t.target} what="Börvärde" />
+        <PendingChip p={modeWait} fn={t.mode} what="Läge" label={(m) => modeText(m)} />
       </div>
       {err && <div className="err small">{err}</div>}
-      <PendingNote p={tgtWait} fn={t.target} />
-      <PendingNote p={modeWait} fn={t.mode} label={(m) => modeText(m)} />
     </div>
   );
 }
