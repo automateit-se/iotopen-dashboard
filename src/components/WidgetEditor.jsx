@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { PENDING_LORA, PENDING_META, pendingTimeout } from '../lib/pending.js';
+import { SCHEDULER_TYPE, SCHEDULER_URL } from '../lib/schedule.js';
 import { Modal, Field, errText } from './Modal.jsx';
 import { Icon, ICON_NAMES } from './icons.jsx';
 import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
@@ -350,7 +351,17 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
             </button>
           ))}
         </div>
+        {/* the chosen type's help in words (a tooltip alone does not reach touch screens) */}
+        <span className="muted small type-help">{types.find((t) => t.id === type)?.help}</span>
       </Field>
+      {type === 'schedule' && !(raw?.functions || []).some((f) => f.type === SCHEDULER_TYPE) && (
+        <div className="warn-box small">
+          Edge-appen Schemaläggare finns inte på installationen. Schemat kan läggas in, men körs inte förrän appen är installerad.{' '}
+          <a href={SCHEDULER_URL} target="_blank" rel="noopener noreferrer">
+            Om Schemaläggaren
+          </a>
+        </div>
+      )}
       {kind === 'function' && (
         <label className="check visible-check">
           <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} />

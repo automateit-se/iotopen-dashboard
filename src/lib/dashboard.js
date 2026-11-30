@@ -165,7 +165,7 @@ export const FUNCTION_WIDGETS = [
   { id: 'sum', label: 'Summa per period', help: 'Förbrukningen idag, denna vecka, denna månad … som stora tal, från en mätarställning eller förbrukning per värde.' },
   { id: 'button', label: 'Tryckknapp', help: 'Fjädrande knapp, t.ex. dörrklocka: skickar ett värde när den trycks ned och (valfritt) ett när den släpps.' },
   { id: 'mode', label: 'Läge', help: 'Installationens läge från appen Läge (Hemma, Borta, Semester …): en knapp per läge, det aktuella markerat. Byter läge via topic_write.' },
-  { id: 'schedule', label: 'Schema', help: 'Veckoschema: vilka dagar och tider funktionen får vilket värde, och nästa ändring. Körs av edge-appen Schemaläggare på gatewayen, i lokal tid och även utan internet.' },
+  { id: 'schedule', label: 'Schema', help: 'Veckoschema: vilka dagar och tider funktionen får vilket värde, och nästa ändring. Kräver edge-appen Schemaläggare på installationens gateway: den kör schemat i lokal tid och även utan internet.' },
 ];
 export const DEVICE_WIDGETS = [
   { id: 'card', label: 'Enhetskort', help: 'Alla funktioner som hör till enheten i ett kort.' },

@@ -14,25 +14,36 @@ function choices(fn) {
   return states.length ? states.map((s) => ({ value: s.value, label: s.text || s.key })) : null;
 }
 
+/** The edge app's status from its function (see lib/schedule.js). */
+const schedulerOf = (ctx) => {
+  const fn = (ctx.raw?.functions || []).find((f) => f.type === SCHEDULER_TYPE);
+  return schedulerState(fn, fn ? ctx.valueOf(fn) : null);
+};
+
+/** Without the edge app nothing runs the schedule: said plainly, with where to get it. */
+function MissingScheduler() {
+  return (
+    <div className="warn-box small sched-missing" role="status">
+      <strong>Schemat körs inte: edge-appen Schemaläggare är inte installerad.</strong> Den krävs på installationens gateway för att schemat ska köras, i lokal tid och även utan internet.{' '}
+      <a href={SCHEDULER_URL} target="_blank" rel="noopener noreferrer">
+        Om Schemaläggaren
+      </a>
+    </div>
+  );
+}
+
 /** The edge app's status, with its details unfolded on a tap (touch, mouse and keyboard alike). */
 function SchedulerStatus({ ctx }) {
   const [open, setOpen] = useState(false);
-  const fn = (ctx.raw?.functions || []).find((f) => f.type === SCHEDULER_TYPE);
-  const s = schedulerState(fn, fn ? ctx.valueOf(fn) : null);
+  const s = schedulerOf(ctx);
+  if (s.level === 'missing') return <span />;
   return (
     <span className={`sched-status ${s.level}`}>
       <button type="button" className="link-btn small" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className={`pending-dot ${s.level === 'ok' ? 'ok' : 'unconfirmed'}`} aria-hidden="true" /> {s.text}
       </button>
       {open && (
-        <span className="pending-more">
-          {s.detail}{' '}
-          {s.level === 'missing' && (
-            <a href={SCHEDULER_URL} target="_blank" rel="noopener noreferrer">
-              Om Schemaläggaren
-            </a>
-          )}
-        </span>
+        <span className="pending-more">{s.detail}</span>
       )}
     </span>
   );
@@ -50,13 +61,15 @@ export function ScheduleWidget({ w, ctx, iid, admin }) {
   const next = nextRun(rows);
   const text = (v) => formatValue(fn, v);
   if (!topic) return <div className="muted small">Funktionen saknar topic_write: den kan inte styras av ett schema.</div>;
+  const missing = schedulerOf(ctx).level === 'missing';
   return (
     <div className="w-schedule">
+      {missing && <MissingScheduler />}
       {ctx.schedules === null && !ctx.schedulesError ? (
         <p className="muted small">Läser schemat…</p>
       ) : (
         <>
-          {next && (
+          {next && !missing && (
             <div className="sched-next">
               Nästa: <strong>{whenText(next.at)}</strong> → {text(next.row.value)}
             </div>
@@ -146,6 +159,7 @@ function ScheduleEditor({ fn, topic, rows: initial, iid, ctx, onClose }) {
         </>
       }
     >
+      {schedulerOf(ctx).level === 'missing' && <MissingScheduler />}
       <p className="small muted">
         En rad per ändring, t.ex. 06:30 → 21 °C och 22:00 → 18 °C. Tiderna gäller installationens lokala tid. Schemaläggaren på gatewayen sköter sommar- och vintertid, och kör schemat även utan
         internet.

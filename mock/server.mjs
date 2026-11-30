@@ -49,6 +49,7 @@ const devices = [];
 // schedules: the edge app Schemaläggare's (executor automateit) on Kontoret's set point, see below
 const schedules = [];
 let nextScheduleId = 500;
+let removedScheduler = null;
 const functions = [];
 const statuses = new Map(); // `${iid}|${topic}` -> entry
 const logs = [];
@@ -649,6 +650,14 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (url.pathname === '/mock/edge') return send(res, 200, setEdge(url.searchParams.get('up') !== '0'));
+    // the edge app Schemaläggare: POST /mock/scheduler?installed=0 removes its status function (and =1 brings it back)
+    if (url.pathname === '/mock/scheduler') {
+      const fn = functions.find((f) => f.type === 'scheduler_status');
+      if (url.searchParams.get('installed') === '0' && fn) { removedScheduler = fn; functions.splice(functions.indexOf(fn), 1); }
+      if (url.searchParams.get('installed') === '1' && !fn && removedScheduler) functions.push(removedScheduler);
+      mqttPublish('5001/evt/functionx/updated', {});
+      return send(res, 200, { installed: !!functions.find((f) => f.type === 'scheduler_status') });
+    }
     // file reads fail (503) until ?fail=0, to try the dashboard's handling of an unreadable layout file
     if (url.pathname === '/mock/files') return send(res, 200, { fail: (failFiles = url.searchParams.get('fail') !== '0') });
     send(res, 404, { message: 'Not found' });

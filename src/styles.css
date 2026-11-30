@@ -879,3 +879,4 @@ textarea { resize: vertical; min-height: 80px; }
 .sched-day-pick { display: grid; gap: 4px; }
 .sched-presets { display: flex; gap: 12px; }
 .sched-row .icon-btn { margin-left: auto; }
+.field > .type-help { font-weight: 400; }
