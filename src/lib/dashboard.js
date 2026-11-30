@@ -189,6 +189,8 @@ export function fitsType(type, kind, obj) {
   if (type === 'button') return !!controlTopic(obj, writeTopic(obj));
   if (type === 'mode') return isMode(obj) && !!writeTopic(obj);
   if (type === 'number') return !!writeTopic(obj);
+  // a schedule sends a number (IoT Open schedules have numeric values) to the write topic
+  if (type === 'schedule') return !!writeTopic(obj);
   if (type === 'status') return isDiscrete(obj);
   if (type === 'consumption' || type === 'sum') return !isDiscrete(obj);
   return true;
