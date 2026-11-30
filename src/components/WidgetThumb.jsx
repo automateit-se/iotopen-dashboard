@@ -85,6 +85,17 @@ const DRAW = {
       <rect x="42" y="30" width="14" height="5" rx="2.5" className="th-off" />
     </>
   ),
+  schedule: (
+    <>
+      {[10, 20, 30].map((y, i) => (
+        <g key={y}>
+          <rect x="6" y={y - 2.5} width="12" height="5" rx="2.5" className={i === 1 ? 'th-fill' : 'th-off'} />
+          <rect x="22" y={y - 1.5} width="18" height="3" rx="1.5" className="th-off" />
+          <rect x="46" y={y - 2.5} width="12" height="5" rx="2.5" className="th-fill" />
+        </g>
+      ))}
+    </>
+  ),
   mode: (
     <>
       <rect x="6" y="13" width="16" height="14" rx="3" className="th-fill" />
