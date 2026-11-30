@@ -95,11 +95,14 @@ let pending = null; // a link waiting for the user's choice: { token, server, er
   const t = params.get('token')?.trim();
   if (!t) return;
   const server = params.get('server')?.trim() || '';
+  // share=1: a share's link (QR code); kept on the device that opens it, see activateLink
+  const share = params.get('share') === '1';
   params.delete('token');
   params.delete('server');
+  params.delete('share');
   const rest = params.toString();
   window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${path || '/'}${rest ? '?' + rest : ''}`);
-  linkRaw = { token: t, server };
+  linkRaw = { token: t, server, share };
 })();
 
 /**
@@ -140,18 +143,25 @@ function init() {
   }
   if (linkRaw) {
     const { server = '', error } = linkServer(linkRaw.server);
-    const link = { token: linkRaw.token, server, error };
+    const link = { token: linkRaw.token, server, error, share: !!linkRaw.share };
     linkRaw = null;
     const what = linkDecision(state, link);
-    if (what === 'use') activateLink(link);
+    if (what === 'use') activateLink(link, link.share);
     else if (what === 'ask') pending = link;
   }
   return state;
 }
 
-function activateLink(link) {
+function activateLink(link, remember = false) {
   if (!applyServer(link.server)) throw new Error('Andra servrar är avstängda här.');
-  // tab only and always 'apikey', so signing out never revokes the shared key; a remembered sign-in stays
+  // always 'apikey', so signing out never revokes the shared key
+  if (remember) {
+    // a share's link opened where nobody is signed in: kept in this browser, like "remember me"
+    state = { token: link.token, kind: 'apikey', server: serverId(), from: 'local', link: false };
+    writeRecord(stores().local, { token: link.token, kind: 'apikey', server: state.server });
+    return;
+  }
+  // otherwise this tab only; a remembered sign-in stays
   state = { token: link.token, kind: 'apikey', server: serverId(), from: 'session', link: true };
   writeRecord(stores().session, { token: link.token, kind: 'apikey', server: state.server, link: true });
 }
@@ -301,9 +311,22 @@ export const lynx = {
   logout: () => request('/api/v2/auth', { method: 'DELETE' }),
   me: () => request('/api/v2/user/me'),
 
+  // ---- users, roles and keys (sharing, sign-ins) ----
+  roles: () => request('/api/v2/role'),
+  users: () => request('/api/v2/user'),
+  createUser: (user) => request('/api/v2/user', { method: 'POST', body: user }),
+  deleteUser: (id) => request(`/api/v2/user/${id}`, { method: 'DELETE' }),
+  /** Keys of a user ('me' = the signed-in one): sign-ins (type login) and created API keys. */
+  tokens: (uid = 'me') => request(`/api/v2/user/${uid}/security/token`),
+  /** A key for a user: { name, expires (0 = never), permissions? (a subset of the user's) } -> { id, token, … }. */
+  createToken: (uid, body) => request(`/api/v2/user/${uid}/security/token`, { method: 'POST', body }),
+  deleteToken: (uid, id) => request(`/api/v2/user/${uid}/security/token/${id}`, { method: 'DELETE' }),
+
   // ---- installations ----
   installations: () => request('/api/v2/installationinfo?assigned=false'),
   installation: (id) => request(`/api/v2/installation/${id}`),
+  /** Replaces the installation (users, meta …); silent = no update notification over MQTT. */
+  putInstallation: (id, body) => request(`/api/v2/installation/${id}?silent=true`, { method: 'PUT', body }),
   putInstallationMeta: (id, key, value) =>
     request(`/api/v2/installation/${id}/meta/${enc(key)}?create_missing=true`, { method: 'PUT', body: metaBody(value) }),
   // IoT Open rejects empty meta values ("failed on the 'min' tag") – clearing a key means deleting it

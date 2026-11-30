@@ -61,7 +61,7 @@ server {
         include /etc/nginx/snippets/security-headers.conf;
         default_type application/json;
         add_header Cache-Control "no-store";
-        return 200 '{"appTitle":"${APP_TITLE}","liveUpdates":"${LIVE_UPDATES}","lynxServer":"${LYNX_URL}","customServers":"${CUSTOM_SERVERS}","apiMode":"${API_MODE}","mapTiles":"${MAP_TILES}","mapAttribution":"${MAP_ATTRIBUTION}"}';
+        return 200 '{"appTitle":"${APP_TITLE}","liveUpdates":"${LIVE_UPDATES}","lynxServer":"${LYNX_URL}","customServers":"${CUSTOM_SERVERS}","apiMode":"${API_MODE}","mapTiles":"${MAP_TILES}","mapAttribution":"${MAP_ATTRIBUTION}","shareEmail":"${SHARE_EMAIL}"}';
     }
 
     # Relay to IoT Open. The upstream is FIXED (${LYNX_URL}, validated at start) – nothing in a

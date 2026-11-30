@@ -13,6 +13,8 @@ import { ImageEditor } from '../components/ImageEditor.jsx';
 import { mqttShown } from '../components/widgets/Mqtt.jsx';
 import { newMqttKey } from '../lib/mqttWidget.js';
 import { CopyWidget } from '../components/CopyWidget.jsx';
+import { ShareDialog } from '../components/ShareDialog.jsx';
+import { canControl, profilePages, profilesOf, shareOf } from '../lib/share.js';
 import { NO_SWIPE, copyName, copySeed, duplicateEntry, pageAfter, swipeDirection } from '../lib/widgetCopy.js';
 import { PageEditor, PageTabs } from '../components/Pages.jsx';
 import { useBackground } from '../context/useBackground.js';
@@ -58,6 +60,7 @@ export default function Dashboard({ iid, pageId = '' }) {
   const [imageEditor, setImageEditor] = useState(null); // { key } - key null = new
   const [pageEditor, setPageEditor] = useState(null); // { id } – id null = new
   const [settings, setSettings] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [dragKey, setDragKey] = useState(null);
   const [saveError, setSaveError] = useState('');
 
@@ -68,12 +71,16 @@ export default function Dashboard({ iid, pageId = '' }) {
   const cutOff = !!local && liveState === 'live' && localStatus?.cloud === false;
   // in the cloud, the edge client's bridge to IoT Open is down: values from it stop, commands to it are not sent
   const edgeDown = !local && liveState === 'live' && edge?.up === false;
-  const admin = !local && inst && user ? isAdmin(user, inst) : false;
+  // a share (a link / QR code from Dela): its profile decides the pages and what may be controlled, nothing is edited
+  const share = !local && user ? shareOf(user, iid) : null;
+  const profile = share ? profilesOf(layout).find((p) => p.id === share.profile) || null : null;
+  const admin = !local && !share && inst && user ? isAdmin(user, inst) : false;
   // nothing is edited before the layout file has been read: a failed read must not be saved over the real one
   const layoutBlocked = !layoutStatus.loaded && !!layoutStatus.readError;
   // pages: the one in the address, else the first (locally the start page); each widget is on one page
   const allPages = pagesOf(layout);
-  const pages = local ? localPages(allPages, local.pages) : allPages;
+  // a share whose profile is gone sees the first page only (and controls nothing, see canControl)
+  const pages = local ? localPages(allPages, local.pages) : share ? (profile ? profilePages(allPages, profile) : allPages.slice(0, 1)) : allPages;
   const page = pages.find((p) => p.id === pageId) || (local ? startPage(pages, local.start) : pages[0]);
   const hiddenTypes = local ? excludedTypes(local.exclude) : null;
   const onPage = widgets.filter((w) => pageOfWidget(w, allPages) === page.id && !hiddenTypes?.has(w.type));
@@ -471,7 +478,7 @@ export default function Dashboard({ iid, pageId = '' }) {
       )}
       <div className="page-head">
         <div>
-          {!local && (
+          {!local && !share && (
             <a href="#/" className="back">
               <Icon name="back" size={16} /> Installationer
             </a>
@@ -500,6 +507,9 @@ export default function Dashboard({ iid, pageId = '' }) {
             <>
               <button type="button" className="btn" onClick={() => setSettings(true)}>
                 <Icon name="settings" size={16} /> Inställningar
+              </button>
+              <button type="button" className="btn" onClick={() => setSharing(true)} disabled={!inst}>
+                <Icon name="share" size={16} /> Dela
               </button>
               <button type="button" className="btn" onClick={() => setAdding(true)} disabled={!raw}>
                 <Icon name="plus" size={16} /> Lägg till widget
@@ -577,11 +587,13 @@ export default function Dashboard({ iid, pageId = '' }) {
             const fill = w.type === 'value' && !stale && !(st && st.level > 0) ? stateColor(w.obj, ctx.valueOf(w.obj)?.value) : w.type === 'mqtt' && (w.layout.mode || 'value') === 'value' ? mqttShown(w, ctx)?.color || '' : '';
             const h = Number(w.layout.h) || 1;
             // the button itself carries the name for link and push buttons; a text without a heading is just the text
+            // in a share, a control the profile does not allow is shown but cannot be used
+            const locked = !canControl(w, share, profile);
             const bare = w.type === 'www' || w.type === 'button' || ((w.type === 'text' || w.type === 'image') && !String(w.layout.label || '').trim());
             return (
               <section
                 key={w.key}
-                className={`tile ${editing ? 'editing' : ''} ${dragKey === w.key ? 'dragging' : ''} ${w.hidden ? 'is-hidden' : ''} ${st && st.level > 0 ? `status-${st.level}` : ''} ${stale ? 'stale' : ''} ${h < 1 ? 'half' : ''} ${fill ? 'filled' : ''} ${bare ? 'bare' : ''}`}
+                className={`tile ${editing ? 'editing' : ''} ${dragKey === w.key ? 'dragging' : ''} ${w.hidden ? 'is-hidden' : ''} ${st && st.level > 0 ? `status-${st.level}` : ''} ${stale ? 'stale' : ''} ${h < 1 ? 'half' : ''} ${fill ? 'filled' : ''} ${bare ? 'bare' : ''} ${locked ? 'locked' : ''}`}
                 // the grid has half rows: h = 0.5 is one of them, h = 1 two (plus the gap between)
                 style={{ gridColumn: `span ${Math.min(w.layout.w || 1, cols)}`, gridRow: `span ${Math.max(1, Math.round(h * 2))}`, '--tile-color': w.color || undefined, ...(fill ? { '--fill': fill, '--fill-text': isLight(fill) ? '#0d2e3d' : '#ffffff' } : {}) }}
                 draggable={editing}
@@ -646,7 +658,7 @@ export default function Dashboard({ iid, pageId = '' }) {
                     </>
                   )}
                 </header>
-                <div className="tile-body">{C ? <C w={w} ctx={ctx} iid={iid} /> : <div className="muted small">Okänd widgettyp "{w.type}". Giltiga: {Object.keys(WIDGET_LABEL).join(', ')}.</div>}</div>
+                <div className="tile-body" inert={locked || undefined} title={locked ? 'Kan inte styras i den här delningen' : undefined}>{C ? <C w={w} ctx={ctx} iid={iid} /> : <div className="muted small">Okänd widgettyp "{w.type}". Giltiga: {Object.keys(WIDGET_LABEL).join(', ')}.</div>}</div>
               </section>
             );
           })}
@@ -682,6 +694,17 @@ export default function Dashboard({ iid, pageId = '' }) {
             setAdding(false);
             setEditor({ kind: c.kind, obj: c.obj, isNew: true, type });
           }}
+        />
+      )}
+      {sharing && inst && (
+        <ShareDialog
+          me={user}
+          inst={inst}
+          layout={layout}
+          pages={allPages}
+          widgets={widgets.map((w) => ({ key: w.key, type: w.type, name: w.name, page: pageOfWidget(w, allPages) }))}
+          editLayout={editLayout}
+          onClose={() => setSharing(false)}
         />
       )}
       {copying && raw && <CopyWidget w={copying} raw={raw} onPick={onCopyTarget} onClose={() => setCopying(null)} />}

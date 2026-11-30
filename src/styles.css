@@ -814,3 +814,16 @@ textarea { resize: vertical; min-height: 80px; }
 .lim-fns .field { margin-top: 8px; }
 .copy-list { max-height: 50vh; margin-top: 8px; }
 .copy-list .name { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* sharing (Dela), sign-ins */
+.share-tabs { margin-bottom: 12px; }
+.share h3, .profiles h3 { margin: 18px 0 8px; font-size: 15px; }
+.share-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.share-list li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; flex-wrap: wrap; }
+.share-list .badge { margin-left: 6px; }
+.share-result { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; padding: 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 12px; }
+.share-result h3 { margin-top: 0; }
+.share-result .qr { flex: none; border-radius: 6px; max-width: 100%; height: auto; }
+.share-link { width: 100%; margin: 6px 0; font-size: 12.5px; }
+.profile-form { margin-top: 12px; }
+.tile.locked .tile-body { opacity: 0.6; cursor: not-allowed; }
