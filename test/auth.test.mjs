@@ -46,6 +46,29 @@ test('a direct link without a server goes to this container, not a saved custom 
   assert.equal(lynx.pendingLink(), null);
 });
 
+test("a share's link (share=1) is remembered on the device when nobody is signed in", async () => {
+  const { lynx, session, local } = await load({ hash: '#/i/7?token=SHARE&share=1' });
+  assert.equal(lynx.getToken(), 'SHARE');
+  assert.equal(window.location.hash, '#/i/7');
+  assert.deepEqual(rec(local), { token: 'SHARE', kind: 'apikey', server: '' });
+  assert.equal(rec(session), null);
+  // signing out removes it (and an API key is never revoked: kind apikey)
+  assert.equal(lynx.clearToken(), false);
+  assert.equal(rec(local), null);
+});
+
+test("a share's link where someone is signed in asks, and then only uses this tab", async () => {
+  const local = new Store();
+  local.setItem('dash.auth', JSON.stringify({ token: 'MINE', kind: 'session', server: '' }));
+  const { lynx, session } = await load({ hash: '#/i/7?token=SHARE&share=1', local });
+  assert.equal(lynx.getToken(), 'MINE');
+  assert.equal(lynx.pendingLink().share, true);
+  lynx.acceptLink();
+  assert.equal(lynx.getToken(), 'SHARE');
+  assert.deepEqual(rec(session), { token: 'SHARE', kind: 'apikey', server: '', link: true });
+  assert.equal(rec(local).token, 'MINE');
+});
+
 test('a token is only sent to the server it belongs to', async () => {
   const local = new Store();
   local.setItem('dash.auth', JSON.stringify({ token: 'T1', kind: 'session', server: 'https://a.example.org' }));
@@ -98,7 +121,7 @@ test('a link does not replace a sign-in without asking', async () => {
   local.setItem('dash.auth', JSON.stringify({ token: 'MINE', kind: 'session', server: '' }));
   const { lynx } = await load({ hash: '#token=THEIRS', local });
   assert.equal(lynx.getToken(), 'MINE');
-  assert.deepEqual(lynx.pendingLink(), { token: 'THEIRS', server: '', error: undefined });
+  assert.deepEqual(lynx.pendingLink(), { token: 'THEIRS', server: '', error: undefined, share: false });
   assert.equal(window.location.hash, '#/');
   lynx.dropLink();
   assert.equal(lynx.pendingLink(), null);
@@ -122,7 +145,7 @@ test('an accepted link applies to the tab only; signing out there brings the rem
 test('a link for another server always asks, and a bad one is refused', async () => {
   let { lynx } = await load({ hash: '#token=K&server=evil.example.net' });
   assert.equal(lynx.getToken(), null);
-  assert.deepEqual(lynx.pendingLink(), { token: 'K', server: 'https://evil.example.net', error: undefined });
+  assert.deepEqual(lynx.pendingLink(), { token: 'K', server: 'https://evil.example.net', error: undefined, share: false });
   ({ lynx } = await load({ hash: '#token=K&server=http://evil.example.net' }));
   assert.match(lynx.pendingLink().error, /https/);
   config.customServers = false;

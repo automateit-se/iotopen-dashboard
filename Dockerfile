@@ -22,7 +22,8 @@ ENV LYNX_URL=https://lynx.iotopen.se \
     API_MODE=proxy \
     TRUSTED_PROXIES="" \
     MAP_TILES="https://tile.openstreetmap.org/{z}/{x}/{y}.png" \
-    MAP_ATTRIBUTION="© OpenStreetMap-bidragsgivare"
+    MAP_ATTRIBUTION="© OpenStreetMap-bidragsgivare" \
+    SHARE_EMAIL=""
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY nginx/snippets/ /etc/nginx/snippets/
 # runs before the template is rendered; the container refuses to start on a suspicious LYNX_URL

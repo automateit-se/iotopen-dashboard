@@ -10,13 +10,36 @@ let nextId = 100;
 
 // ---------------- seed data ----------------
 const users = [
-  { id: 1, email: 'demo@example.com', password: 'demo', first_name: 'Demo', last_name: 'Användare', organisations: [1], meta: {}, protected_meta: {} },
-  { id: 2, email: 'twofa@example.com', password: 'demo', twofa: true, first_name: 'Två', last_name: 'Faktor', organisations: [1], meta: {}, protected_meta: {} },
+  { id: 1, email: 'demo@example.com', password: 'demo', role: 27, first_name: 'Demo', last_name: 'Användare', organisations: [1], meta: {}, protected_meta: {}, expire_at: 0, address: { country: 'sweden' } },
+  { id: 2, email: 'twofa@example.com', password: 'demo', role: 27, twofa: true, first_name: 'Två', last_name: 'Faktor', organisations: [1], meta: {}, protected_meta: {}, expire_at: 0, address: { country: 'sweden' } },
 ];
+// roles like IoT Open's (only the permissions the mock looks at): admin may create users and their keys
+const roles = [
+  { id: 27, name: 'admin', priority: 90, permissions: { 'user/create_delete': true, 'user/security/token/create/other': true, 'mqtt/publish/all': true } },
+  { id: 47, name: 'owner', priority: 85, permissions: { 'mqtt/publish/assigned': true } },
+  { id: 28, name: 'user', priority: 80, permissions: { 'mqtt/publish/assigned': true, 'user/security/token/create_delete': true } },
+  { id: 48, name: 'read_only', priority: 50, permissions: {} },
+];
+const isAdminUser = (u) => u?.role === 27;
+// key -> { id, type: 'login' | 'user_created', name, created, last_used, expires, session_timeout, permissions, agent }
+const tokenInfo = new Map();
+let nextTokenId = 1;
+const addToken = (token, user, info) => {
+  tokens.set(token, user);
+  tokenInfo.set(token, { id: nextTokenId++, created: Math.floor(Date.now() / 1000), last_used: 0, expires: 0, session_timeout: 0, permissions: null, ...info });
+};
 const tokens = new Map();
 const pending2fa = new Map();
 // a fixed API key for the demo user (API keys never expire and are sent as X-API-Key like tokens)
 tokens.set('demo-api-key', users[0]);
+setTimeout(() => {
+  tokenInfo.set('demo-api-key', { id: nextTokenId++, type: 'user_created', name: 'demo', created: now() - 86400 * 90, last_used: now(), expires: 0, permissions: null });
+  // a few old password sign-ins of the demo user, for the list of sign-ins
+  for (const [days, agent] of [[2, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1'], [45, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36'], [120, 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0']]) {
+    const t = crypto.randomBytes(24).toString('hex');
+    addToken(t, users[0], { type: 'login', agent, created: now() - days * 86400 - 3600, last_used: now() - days * 86400, expires: now() + 300 * 86400, session_timeout: 31536000 });
+  }
+});
 const installations = [
   { id: 1001, name: 'Kontoret', client_id: 5001, organization_id: 1 },
   { id: 1002, name: 'Lagret', client_id: 5002, organization_id: 1 },
@@ -367,7 +390,16 @@ function parseMultipart(buf, ctype) {
   }
   return parts.find((p) => p.filename);
 }
-const auth = (req) => tokens.get(req.headers['x-api-key']);
+const auth = (req) => {
+  const key = req.headers['x-api-key'];
+  const u = tokens.get(key);
+  const info = tokenInfo.get(key);
+  if (!u || (u.expire_at && u.expire_at < now()) || !users.includes(u) || (info?.expires && info.expires < now())) return null;
+  if (info) info.last_used = now();
+  return u;
+};
+// may this user (and key) read or write the installation: an admin everything, others what they are assigned
+const assignedTo = (u, iid) => isAdminUser(u) || !!installations.find((i) => i.id === Number(iid))?.users.includes(u.id);
 const strip = ({ password, ...u }) => u;
 
 // ---------------- routes ----------------
@@ -386,7 +418,7 @@ async function api(req, res, url) {
       pending2fa.set(token, user);
       return send(res, 200, { token, next_step: 'totp' });
     }
-    tokens.set(token, user);
+    addToken(token, user, { type: 'login', agent: req.headers['user-agent'] || '', expires: now() + 31536000, session_timeout: 31536000 });
     return send(res, 200, { token });
   }
   if (p === '/api/v2/auth' && m === 'PUT') {
@@ -408,20 +440,85 @@ async function api(req, res, url) {
   }
   const me = auth(req) || (/^Basic /.test(req.headers.authorization || '') ? users[0] : null);
   if (!me) return send(res, 401, { message: 'Unauthorized', status: 401 });
-  if (p === '/api/v2/auth' && m === 'DELETE') { tokens.delete(req.headers['x-api-key']); return send(res, 200, { message: 'ok' }); }
+  if (p === '/api/v2/auth' && m === 'DELETE') { tokens.delete(req.headers['x-api-key']); tokenInfo.delete(req.headers['x-api-key']); return send(res, 200, { message: 'ok' }); }
+  const myKey = req.headers['x-api-key'];
+  // a key with a list of permissions (a read-only share) may only read
+  const keyPerms = tokenInfo.get(myKey)?.permissions;
+  if (keyPerms && m !== 'GET' && !(seg[2] === 'auth')) return send(res, 403, { message: 'Permission required to access this resource.' });
+  // the installation's data: only for users assigned to it
+  const instId = ['functionx', 'devicex', 'status'].includes(seg[2]) ? seg[3] : seg[2] === 'file' && seg[3] === 'installation' ? seg[4] : seg[1] === 'v3beta' && seg[2] === 'log' ? seg[3] : seg[2] === 'installation' ? seg[3] : null;
+  if (instId && /^\d+$/.test(instId) && !assignedTo(me, instId)) return send(res, 403, { message: 'Forbidden' });
 
   const body = ['POST', 'PUT'].includes(m) ? await readBody(req) : null;
   const json = () => JSON.parse(body.toString() || '{}');
   const log = (what) => console.log(`[write] ${m} ${p} ${what || ''}`);
 
   if (p === '/api/v2/user/me') return send(res, 200, strip(me));
-  if (p === '/api/v2/installationinfo') return send(res, 200, installations.map(({ id, name, client_id, organization_id, capabilities, assigned, notes }) => ({ id, name, client_id, organization_id, capabilities, assigned, notes })));
+  if (p === '/api/v2/role') return send(res, 200, isAdminUser(me) ? roles : roles.filter((r) => r.id === me.role));
+
+  // ---- users and their keys ----
+  if (seg[2] === 'user' && seg[4] === 'security' && seg[5] === 'token') {
+    const target = seg[3] === 'me' ? me : users.find((u) => u.id === Number(seg[3]));
+    if (!target) return send(res, 404, { message: 'Not found' });
+    if (target !== me && !isAdminUser(me)) return send(res, 403, { message: 'Permission required to access this resource.' });
+    const mine = [...tokenInfo.entries()].filter(([k]) => tokens.get(k) === target);
+    if (m === 'GET') return send(res, 200, mine.map(([k, t]) => ({ id: t.id, type: t.type, name: t.name || '', expires: t.expires, session_timeout: t.session_timeout, created: t.created, creator_agent: t.agent || '', last_used: t.last_used, current: k === myKey, permissions: t.permissions || [] })));
+    if (m === 'POST') {
+      const b = json();
+      const token = crypto.randomBytes(24).toString('hex');
+      addToken(token, target, { type: 'user_created', name: b.name || '', expires: Number(b.expires) || 0, permissions: Array.isArray(b.permissions) && b.permissions.length ? b.permissions : null, agent: req.headers['user-agent'] || '' });
+      const t = tokenInfo.get(token);
+      log(`token for user ${target.id}${t.permissions ? ' (read only)' : ''}`);
+      return send(res, 200, { id: t.id, type: t.type, name: t.name, expires: t.expires, created: t.created, token, permissions: t.permissions || [] });
+    }
+    if (m === 'DELETE') {
+      const hit = mine.find(([, t]) => t.id === Number(seg[6]));
+      if (!hit) return send(res, 404, { message: 'Not found' });
+      tokens.delete(hit[0]); tokenInfo.delete(hit[0]); log(`token ${seg[6]} of user ${target.id}`);
+      return send(res, 200, { message: 'Deleted' });
+    }
+  }
+  if (p === '/api/v2/user' && m === 'GET') return send(res, 200, (isAdminUser(me) ? users : [me]).map(strip));
+  if (p === '/api/v2/user' && m === 'POST') {
+    if (!isAdminUser(me)) return send(res, 403, { message: 'Permission required to access this resource.' });
+    const b = json();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email || '')) return send(res, 400, { message: "Key: 'UserCreate.Email' Error:Field validation for 'Email' failed on the 'email' tag" });
+    if (!/^\p{L}[\p{L} '-]*$/u.test(b.last_name || '') || !/^\p{L}[\p{L} '-]*$/u.test(b.first_name || '')) return send(res, 400, { message: "Key: 'UserCreate.LastName' Error:Field validation for 'LastName' failed on the 'alphaunicodename' tag" });
+    if (!b.address?.country) return send(res, 400, { message: 'Country not found' });
+    if (users.some((u) => u.email === b.email)) return send(res, 400, { message: 'Email already in use' });
+    if (!roles.some((r) => r.id === b.role)) return send(res, 400, { message: 'Role not found' });
+    const u = { id: nextId++, email: b.email, password: b.password, role: b.role, first_name: b.first_name, last_name: b.last_name, organisations: b.organisations || [], meta: b.meta || {}, protected_meta: {}, expire_at: Number(b.expire_at) || 0, address: b.address, assigned_installations: [] };
+    users.push(u); log(`user ${u.id} ${u.email}`);
+    return send(res, 200, strip(u));
+  }
+  if (seg[2] === 'user' && /^\d+$/.test(seg[3] || '') && !seg[4]) {
+    const u = users.find((x) => x.id === Number(seg[3]));
+    if (!u) return send(res, 404, { message: 'Not found' });
+    if (u !== me && !isAdminUser(me)) return send(res, 403, { message: 'Permission required to access this resource.' });
+    if (m === 'GET') return send(res, 200, strip(u));
+    if (m === 'DELETE') {
+      users.splice(users.indexOf(u), 1);
+      for (const [k, v] of tokens) if (v === u) { tokens.delete(k); tokenInfo.delete(k); }
+      for (const i of installations) i.users = i.users.filter((x) => x !== u.id);
+      log(`user ${u.id}`);
+      return send(res, 200, { message: 'Deleted' });
+    }
+  }
+  if (p === '/api/v2/installationinfo') return send(res, 200, installations.filter((i) => assignedTo(me, i.id)).map(({ id, name, client_id, organization_id, capabilities, assigned, notes }) => ({ id, name, client_id, organization_id, capabilities, assigned, notes })));
   if (seg[2] === 'installation') {
     const i = installations.find((x) => x.id === Number(seg[3]));
     if (!i) return send(res, 404, { message: 'Not found' });
     if (m !== 'GET') res.once('finish', () => res.statusCode < 300 && mqttPublish(`${i.client_id}/evt/installation/updated`, {}));
     if (seg[4] === 'meta' && m === 'PUT') { const k = decodeURIComponent(seg[5]); const v = json().value; if (!v) return send(res, 400, { message: "Key: 'MetaX.Value' Error:Field validation for 'Value' failed on the 'min' tag" }); i.meta[k] = v; log(`${k}=${v}`); return send(res, 200, { value: v, protected: false }); }
     if (seg[4] === 'meta' && m === 'DELETE') { const k = decodeURIComponent(seg[5]); delete i.meta[k]; log(`${k} deleted`); return send(res, 200, { message: 'Deleted' }); }
+    if (!seg[4] && m === 'PUT') {
+      if (!isAdminUser(me)) return send(res, 403, { message: 'Forbidden' });
+      const b = json();
+      if (Array.isArray(b.users)) i.users = b.users.map(Number);
+      if (b.meta) i.meta = b.meta;
+      log(`users=${i.users.join(',')}`);
+      return send(res, 200, i);
+    }
     return send(res, 200, i);
   }
 
@@ -636,7 +733,8 @@ function handleMqtt(c, type, body) {
     let o = 10; o += 2 + ((body[o] << 8) | body[o + 1]);
     o += 2 + ((body[o] << 8) | body[o + 1]);
     const pl = (body[o] << 8) | body[o + 1];
-    c.authed = tokens.has(body.subarray(o + 2, o + 2 + pl).toString());
+    c.key = body.subarray(o + 2, o + 2 + pl).toString();
+    c.authed = tokens.has(c.key);
     wsSend(c.socket, [0x20, 2, 0, c.authed ? 0 : 5]);
   } else if (type === 8) {
     const rc = [];
@@ -661,6 +759,8 @@ function handleMqtt(c, type, body) {
     const mm = /^(\d+)\/(.*)$/.exec(full);
     const inst = mm && installations.find((i) => i.client_id === Number(mm[1]));
     if (!inst) return;
+    // like IoT Open: a key without publish permission (a read-only share), or a user not assigned, is ignored
+    if (tokenInfo.get(c.key)?.permissions || !assignedTo(tokens.get(c.key), inst.id)) return console.log(`[mqtt publish] ${full} refused (no permission)`);
     let pl = {}; try { pl = JSON.parse(body.subarray(2 + tl).toString()); } catch { /* ignore */ }
     console.log(`[mqtt publish] ${full} ${JSON.stringify(pl)}`);
     if (edgeDown && full.startsWith('5001/set/')) return console.log('  (edge client offline: lost)');

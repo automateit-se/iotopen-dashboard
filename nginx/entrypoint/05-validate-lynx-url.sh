@@ -80,6 +80,15 @@ if [ -n "$tiles" ]; then
 fi
 echo "MAP_TILES ok: '${tiles}'"
 
+# SHARE_EMAIL: address template for the IoT Open users that sharing (Dela) creates, e.g.
+# dashboard+{id}@example.com ({id} = 16 random letters). "" = sharing off. It ends up in config.json.
+share="${SHARE_EMAIL:-}"
+if [ -n "$share" ]; then
+  echo "$share" | grep -Eq '^[A-Za-z0-9._+-]*\{id\}[A-Za-z0-9._+-]*@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$' \
+    || { echo "ERROR: SHARE_EMAIL='$share' rejected: use e.g. dashboard+{id}@example.com (one {id}, plain address characters)" >&2; exit 1; }
+fi
+echo "SHARE_EMAIL ok: '${share}'"
+
 # APP_TITLE is written into config.json inside the nginx configuration and shown as the page title: one line,
 # no quotes, backslashes, $, < or >
 case "${APP_TITLE:-}" in

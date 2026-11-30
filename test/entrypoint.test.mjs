@@ -29,3 +29,8 @@ test('TRUSTED_PROXIES becomes nginx real_ip settings, and only IPs or CIDRs are 
   assert.ok(start({}).ok);
   assert.doesNotMatch(readFileSync(conf, 'utf8'), /set_real_ip_from/);
 });
+
+test('SHARE_EMAIL is an address template with one {id}, or empty (sharing off)', () => {
+  for (const v of ['', 'dashboard+{id}@example.com', 'dashboard.{id}@mail.example.org', 'share-{id}-x@example.se']) assert.ok(start({ SHARE_EMAIL: v }).ok, v);
+  for (const v of ['dashboard@example.com', '{id}{id}@example.com', 'a"b{id}@example.com', 'dashboard+{id}@localhost', 'dash {id}@example.com', 'x{id}@exa$mple.com']) assert.equal(start({ SHARE_EMAIL: v }).ok, false, v);
+});

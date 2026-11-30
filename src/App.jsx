@@ -1,4 +1,4 @@
-import { Component } from 'react';
+import { Component, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext.jsx';
 import { useRoute } from './lib/router.js';
 import { config } from './api/config.js';
@@ -8,6 +8,8 @@ import LinkConfirm from './pages/LinkConfirm.jsx';
 import Installations from './pages/Installations.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import { CloudState, PinButton, useLocalStatus } from './components/LocalBar.jsx';
+import { Sessions } from './components/Sessions.jsx';
+import { shareOf } from './lib/share.js';
 
 /** Keeps a crash in one page from blanking the whole app (and keeps the session). */
 class Boundary extends Component {
@@ -41,6 +43,7 @@ function Shell() {
   const path = useRoute();
   const local = config.local;
   const localStatus = useLocalStatus();
+  const [sessions, setSessions] = useState(false);
   if (booting) return <div className="center-screen muted">Laddar…</div>;
   // a direct link that would replace the sign-in or use another server is confirmed first
   if (link) return <LinkConfirm />;
@@ -70,7 +73,15 @@ function Shell() {
           <PinButton status={localStatus} />
         ) : (
           <>
-            <span className="muted small user">{user.email}</span>
+            {shareOf(user) ? (
+              // a share's account has a made-up address; its own name says more
+              <span className="muted small user">Delning: {shareOf(user).name}</span>
+            ) : (
+              <button type="button" className="link-btn muted small user" onClick={() => setSessions(true)} title="Dina inloggningar">
+                {user.email}
+              </button>
+            )}
+            {sessions && <Sessions onClose={() => setSessions(false)} />}
             <button type="button" className="icon-btn" onClick={() => signOut()} title="Logga ut" aria-label="Logga ut">
               <Icon name="logout" size={18} />
             </button>

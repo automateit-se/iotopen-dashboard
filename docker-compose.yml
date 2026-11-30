@@ -13,6 +13,7 @@ services:
       # TRUSTED_PROXIES: 10.0.0.0/8    # your reverse proxy / load balancer: rate limits and IoT Open see client IPs
       # BASE_PATH: /dashboard          # only if a proxy in front forwards the path prefix unchanged
       # MAP_TILES: ""                  # map tiles for the Tracker widget (default OpenStreetMap, "" = no map background)
+      # SHARE_EMAIL: dashboard+{id}@example.com  # turns on sharing (Dela): address of the users that shares create
     restart: unless-stopped
 
   # Local demo without a real IoT Open instance:
@@ -35,4 +36,5 @@ services:
       LYNX_URL: http://mock:8787
       ALLOWED_LYNX_HOSTS: mock
       ALLOW_INSECURE_LYNX_URL: "true"
+      SHARE_EMAIL: dashboard+{id}@example.com
     depends_on: [mock]
