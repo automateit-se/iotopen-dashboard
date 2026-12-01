@@ -5,6 +5,7 @@ import { Modal, Field, errText } from './Modal.jsx';
 import { Icon, ICON_NAMES } from './icons.jsx';
 import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
 import { AGGR_METHODS } from '../lib/history.js';
+import { CHART_STYLES, chartStyle } from '../lib/buckets.js';
 import { STATUS_META, STATUS_TEXT, parseLimits } from '../lib/status.js';
 import { FUNCTION_WIDGETS, DEVICE_WIDGETS, DEFAULT_LAYOUT, OBJ_META, WIDTH_OPTIONS, HALF_HEIGHT_TYPES, heightOptions, writeTopic, onOffTopics, controlTopic, topicKeys, isHidden, stateColorKey, widgetTypes, WIDGET_LABEL, SERIES_COLORS, fnName, safeColor, unitOf, isDiscrete, writeObjectMeta } from '../lib/dashboard.js';
 import { SPARK_RANGES } from '../lib/sparkline.js';
@@ -122,6 +123,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
   const [max, setMax] = useState(base.max ?? '');
   const [hours, setHours] = useState(base.hours ?? 24);
   const [aggr, setAggr] = useState(base.aggr || 'avg');
+  const [style, setStyle] = useState(chartStyle(base));
   // value: Minigraf (a small curve with MIN / MEDEL / MAX under the value)
   const [spark, setSpark] = useState(!!base.spark);
   const [sparkStats, setSparkStats] = useState(base.stats !== false);
@@ -196,7 +198,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
         if (max !== '' && !(Number(max) > Number(min))) throw new Error('Max måste vara större än min, eller tomt för automatiskt.');
         Object.assign(params, { min: Number(min), max: max === '' ? '' : Number(max) });
       }
-      if (type === 'chart') Object.assign(params, { hours: Number(hours), aggr });
+      if (type === 'chart') Object.assign(params, { hours: Number(hours), aggr, style });
       if (type === 'thermostat') {
         const rows = zoneRows.map((z, i) => ({ ...z, last: i === zoneRows.length - 1 }));
         const zones = [];
@@ -624,6 +626,17 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
               </option>
             ))}
             {!RANGE_OPTIONS.some(([v]) => String(v) === String(hours)) && <option value={hours}>{hours} timmar</option>}
+          </select>
+        </Field>
+      )}
+{type === 'chart' && (
+        <Field label="Visa som" help="Linje för något som ändras hela tiden (temperatur, effekt). Staplar för antal per period, t.ex. ett värde per dygn: en linje mellan dem antyder ett förlopp som inte finns. Punkter för enstaka avläsningar.">
+          <select value={style} onChange={(e) => setStyle(e.target.value)}>
+            {CHART_STYLES.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
           </select>
         </Field>
       )}

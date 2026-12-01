@@ -757,6 +757,8 @@ textarea { resize: vertical; min-height: 80px; }
    visible. Elsewhere the outline is not drawn. */
 .mchart .line-halo { display: none; fill: none; stroke: var(--text); stroke-width: 4.5; stroke-linejoin: round; stroke-linecap: round; }
 .tile.status-1 .mchart .line-halo, .tile.status-2 .mchart .line-halo, .tile.filled .mchart .line-halo { display: inline; }
+.mchart .chart-dots { fill: none; stroke-width: 5; stroke-linecap: round; }
+.mchart .chart-bars rect { opacity: 0.9; }
 .tile.status-1 .mchart-legend .swatch-dot, .tile.status-2 .mchart-legend .swatch-dot, .tile.filled .mchart-legend .swatch-dot { box-shadow: 0 0 0 1.5px var(--text); }
 
 /* limits editor (components/LimitsEditor.jsx): a coloured scale over the stored dashboard.limits */
