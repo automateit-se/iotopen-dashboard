@@ -312,6 +312,8 @@ An aggregated value stands for its whole interval, not a moment, and the graph s
 - A **gap** (no values for more than two and a half times the series' usual spacing, e.g. an edge client offline) breaks the line and the band and is bridged by a thin dashed line; the pointer says *inga värden* there.
 - Raw values (windows up to 6 h, or zoomed in) are drawn as before, and the pointer says when the value was measured, e.g. *06:15 · 9,1 °C (mätt 06:12)*.
 
+**Lines, bars or dots** (*Visa som*, `style` in the layout file, for one function and for a group): `line` (default) as above; `bar` a bar from zero (or the bottom of the graph) to each value, for counts per period such as one value per day, where a line between the values would suggest a course that does not exist; `dots` a dot per value, for scattered readings. An interval's bar fills its interval, a raw value's is centred on its time; values sparser than the intervals (one a day in 3-hour intervals) keep the width of their spacing. In a group the bars stand side by side, in each function's colour. With bars, *Summa* as the aggregation makes the 1-year view a sum per day. The min-max band is drawn only with lines.
+
 Timelines always read raw data, since averaging on/off states would hide events. The cap is the newest 60,000 events; when reached, the timeline says where they start. Short events are drawn with a **minimum width** (`min_width`, percent of the width, default 1; 0 = exact length).
 
 ### The layout file `dashboard-layout.json` (installation File API)
@@ -353,6 +355,7 @@ Keys are `f:<function id>`, `d:<device id>`, `t:<timeline name>`, `c:<graph name
 | `zones`      | thermostat                   | Colour zones: `[{ "to": 15, "color": "#2b6fd6", "text": "Svalt" }, …, { "color": "#d43c2f", "text": "Hett" }]` |
 | `tempColor`  | thermostat                   | Colour of the temperature line in the Minigraf                            |
 | `aggr`       | graph                        | Aggregation for long ranges: `avg`, `median`, `min`, `max`, `last`, `sum` |
+| `style`      | graph                        | `line` (default), `bar` or `dots` |
 | `min_width`  | timeline                     | Minimum event width in percent                                            |
 | `min`, `max` | gauge                        | Scale limits; empty `max` = automatic                                    |
 | `color`      | timeline, multi-series graph, link button, functions with several widgets | Colour for the whole widget          |

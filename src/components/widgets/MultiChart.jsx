@@ -6,7 +6,7 @@ import { fnName, OBJ_META, SERIES_COLORS, SERIES_COLORS_DARK, safeColor } from '
 import { RangePicker, ZoomSurface, useTimeWindow, fmtAxis, fmtWhen } from './RangePicker.jsx';
 import { statusOf, staleProps } from '../../lib/status.js';
 import { chartScale } from '../../lib/scale.js';
-import { bandPath, bucketAt, gapLinks, intervalText, linePath, midOf, runs } from '../../lib/buckets.js';
+import { bandPath, barRects, bucketAt, chartStyle, dotsPath, gapLinks, intervalText, linePath, midOf, runs, typicalStep } from '../../lib/buckets.js';
 
 // the value an aggregated point holds, for the pointer's text
 const METHOD_WORD = { avg: 'medel', median: 'median', min: 'min', max: 'max', last: 'senast', sum: 'summa' };
@@ -44,9 +44,11 @@ export function useDark() {
 /**
  * One or more analog functions as lines in one graph with a shared y-axis.
  * `single` = the classic one-function chart: big current value on top, no legend.
+ * Layout "style": "line" (default), "bar" (a bar per value or interval, series side by side) or "dots".
  */
 export function MultiChartWidget({ w, ctx, iid, single = false }) {
   const tw = useTimeWindow(w.layout.hours);
+  const style = chartStyle(w.layout);
   const fns = useMemo(() => (single ? [w.obj] : w.functions), [single, w.obj, w.functions]);
   const topics = useMemo(() => fns.map((f) => normTopic(f.meta?.topic_read)).filter(Boolean), [fns]);
   const topicKey = topics.join('|');
@@ -102,6 +104,8 @@ export function MultiChartWidget({ w, ctx, iid, single = false }) {
 
   const X = (t) => ((t - t0) / span) * 300;
   const Y = (y) => 100 - ((y - scale.lo) / (scale.hi - scale.lo)) * 100;
+  // bars stand on zero when it is in view, else on the bottom of the graph
+  const base = scale ? (scale.lo <= 0 && scale.hi >= 0 ? 0 : scale.lo) : 0;
   const ticks = Array.from({ length: 4 }, (_, i) => t0 + ((i + 1) * span) / 5);
   const ref = fns[0];
   const current = single ? ctx.valueOf(w.obj) : null;
@@ -156,6 +160,22 @@ export function MultiChartWidget({ w, ctx, iid, single = false }) {
               {fns.map((f, i) => {
                 const all = hist.byTopic.get(normTopic(f.meta?.topic_read)) || [];
                 const color = colorOf(f, i);
+                if (style !== 'line') {
+                  // intervals that touch the window, or raw readings in it
+                  const p = iv ? all.filter((x) => x.ts + (x.live ? 0 : iv) >= t0 && x.ts <= t1) : all.filter((x) => x.ts >= t0 - span * 0.02 && x.ts <= t1);
+                  if (!p.length) return null;
+                  if (style === 'dots') {
+                    return <path key={f.id} d={dotsPath(p, iv, X, Y)} className="chart-dots" stroke={color} vectorEffect="non-scaling-stroke" />;
+                  }
+                  const step = Math.max(iv, typicalStep(p)) || span / 50; // the distance between values, at least an interval
+                  return (
+                    <g key={f.id} fill={color} className="chart-bars">
+                      {barRects(p, { iv, step, X, Y, base, index: i, count: fns.length }).map((r) => (
+                        <rect key={r.point.ts} x={r.x.toFixed(3)} width={r.width.toFixed(3)} y={r.y.toFixed(2)} height={Math.max(0.4, r.height).toFixed(2)} />
+                      ))}
+                    </g>
+                  );
+                }
                 if (iv) {
                   // averages per interval: a line through the middle of each interval, broken (dashed) where
                   // intervals have no value, and with one function the min-max band behind it
@@ -221,7 +241,7 @@ export function MultiChartWidget({ w, ctx, iid, single = false }) {
       )}
       {hist?.aggr && (
         <div className="data-note">
-          {hist.aggr.band && single ? `Linjen visar ${aggrLabel(hist.aggr.method, hist.aggr.interval)}, fältet lägsta och högsta värde.` : `Visar ${aggrLabel(hist.aggr.method, hist.aggr.interval)}.`} Zooma in för fler detaljer.
+          {hist.aggr.band && single && style === 'line' ? `Linjen visar ${aggrLabel(hist.aggr.method, hist.aggr.interval)}, fältet lägsta och högsta värde.` : `Visar ${aggrLabel(hist.aggr.method, hist.aggr.interval)}.`} Zooma in för fler detaljer.
         </div>
       )}
       {hist?.capped && <div className="data-note">Visar de första {(30000).toLocaleString('sv-SE')} av {hist.total.toLocaleString('sv-SE')} värden.</div>}

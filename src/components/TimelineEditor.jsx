@@ -4,6 +4,7 @@ import { DEFAULT_LAYOUT, GROUPS, OBJ_META, SERIES_COLORS, WIDTH_OPTIONS, fnName,
 import { ColorPicker, SeriesColor } from './ColorPicker.jsx';
 import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
 import { AGGR_METHODS } from '../lib/history.js';
+import { CHART_STYLES, chartStyle } from '../lib/buckets.js';
 import { isGeo, geoRole } from '../lib/geo.js';
 import { TrackerPicker, geoDevices, trackProblem } from './TrackerPicker.jsx';
 import { FunctionLimits } from './LimitsEditor.jsx';
@@ -61,6 +62,7 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, initial
   const [series, setSeries] = useState(() => ({ ...(base.series || {}) }));
   const [minWidth, setMinWidth] = useState(base.min_width ?? 1);
   const [aggr, setAggr] = useState(base.aggr || 'avg');
+  const [style, setStyle] = useState(chartStyle(base));
   const [points, setPoints] = useState(base.points ?? 200);
   const [pair, setPair] = useState(base.pair ?? 5);
   const [fade, setFade] = useState(base.fade !== false);
@@ -116,7 +118,7 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, initial
       const changed = changedLimits(raw.functions.filter((f) => selected.has(f.id)), limitEdits);
       for (const [f, src] of changed) if (parseLimits(src).error) throw new Error(`Gränsvärden för ${fnName(f)}: ${parseLimits(src).error}`);
       for (const [f, src] of changed) await writeObjectMeta(iid, 'function', f, { 'dashboard.limits': src });
-      await onSave(clean, [...selected], { hours: Number(hours), w: Number(w), h: Number(h), ...(group === 'timeline' ? { min_width: Math.max(0, Number(minWidth) || 0) } : group === 'tracker' ? { points: Math.max(1, Math.round(Number(points)) || 200), pair: Math.max(0, Number(pair) || 0), fade } : { aggr }), ...(color ? { color } : {}), series: own });
+      await onSave(clean, [...selected], { hours: Number(hours), w: Number(w), h: Number(h), ...(group === 'timeline' ? { min_width: Math.max(0, Number(minWidth) || 0) } : group === 'tracker' ? { points: Math.max(1, Math.round(Number(points)) || 200), pair: Math.max(0, Number(pair) || 0), fade } : { aggr, style }), ...(color ? { color } : {}), series: own });
     } catch (e) {
       setError(errText(e));
       setBusy(false);
@@ -209,6 +211,17 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, initial
       >
         <ColorPicker value={color} onChange={setColor} />
       </Field>
+{group === 'chart' && (
+        <Field label="Visa som" help="Linje för något som ändras hela tiden (temperatur, effekt). Staplar för antal per period, t.ex. ett värde per dygn: en linje mellan dem antyder ett förlopp som inte finns. Punkter för enstaka avläsningar.">
+          <select value={style} onChange={(e) => setStyle(e.target.value)}>
+            {CHART_STYLES.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       {group === 'chart' && (
         <Field label="Sammanställning för längre intervall" help="För fönster längre än 6 h räknar IoT Open fram ett värde per tidsintervall (5 min vid 24 h, 30 min vid 7 d, 3 h vid 30 d, 1 dygn vid 1 år) med vald metod.">
           <select value={aggr} onChange={(e) => setAggr(e.target.value)}>

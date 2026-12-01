@@ -82,3 +82,50 @@ test('a sensor that reports less often than the interval is not a gap', async ()
   // inside the silence: no value
   assert.equal(bucketAt(pts, 3.5 * H, five).point, null);
 });
+
+test('graph style from the layout', async () => {
+  const { chartStyle } = await import('../src/lib/buckets.js');
+  assert.equal(chartStyle({}), 'line');
+  assert.equal(chartStyle({ style: 'bar' }), 'bar');
+  assert.equal(chartStyle({ style: 'dots' }), 'dots');
+  assert.equal(chartStyle({ style: 'pie' }), 'line');
+  assert.equal(chartStyle(undefined), 'line');
+});
+
+test('typical step between raw readings', async () => {
+  const { typicalStep } = await import('../src/lib/buckets.js');
+  assert.equal(typicalStep([]), 0);
+  assert.equal(typicalStep([{ ts: 5 }]), 0);
+  // one value per day, one late: the median step is a day
+  assert.equal(typicalStep([{ ts: 0 }, { ts: 86400 }, { ts: 2 * 86400 }, { ts: 3 * 86400 + 600 }, { ts: 4 * 86400 }]), 86400);
+});
+
+test('bars: intervals fill their interval, raw readings are centred, series side by side', async () => {
+  const { barRects } = await import('../src/lib/buckets.js');
+  // aggregated, one series, no gap: the 3 h interval from 03:00 is 3 units wide from x = 3
+  const [a, , , , live] = barRects(pts, { iv, X, Y, base: 0, gap: 0 });
+  assert.deepEqual([a.x, a.width, a.y, a.height], [0, 3, 0, 10]);
+  // the live reading has no interval: centred on its time, an interval wide
+  assert.deepEqual([live.x, live.width], [24.5, 3]);
+  // raw readings one day apart, the second of two series, with the default gap
+  const day = [{ ts: 86400, value: 5 }, { ts: 2 * 86400, value: 8 }];
+  const [b] = barRects(day, { step: 86400, X, Y, base: 0, index: 1, count: 2 });
+  // slot 12:00 to 36:00 (24 units), 20 % gap: bars of 9.6 each, the second from 12 + 2.4 + 9.6
+  assert.ok(Math.abs(b.x - 24) < 1e-9 && Math.abs(b.width - 9.6) < 1e-9);
+  assert.deepEqual([b.y, b.height], [0, 5]);
+  // one value a day in 3 h intervals: a day wide, centred on its interval (01:30)
+  const [s] = barRects([{ ts: 0, value: 2 }], { iv, step: 24 * H, X, Y, base: 0, gap: 0 });
+  assert.deepEqual([s.x, s.width], [-10.5, 24]);
+  // below the base (negative values): the bar hangs down from the base
+  const [n] = barRects([{ ts: 0, value: -4 }], { iv, X, Y, base: 0, gap: 0 });
+  assert.deepEqual([n.y, n.height], [-4, 4]);
+  // nothing to size a raw reading by: no bar
+  assert.equal(barRects([{ ts: 0, value: 1 }], { X, Y, base: 0 }).length, 0);
+});
+
+test('dots: one zero-length segment per value', async () => {
+  const { dotsPath } = await import('../src/lib/buckets.js');
+  assert.equal(dotsPath([{ ts: 0, value: 1 }, { ts: 3600, value: 2 }], 0, X, Y), 'M0.00,1.00h0M1.00,2.00h0');
+  // intervals: in the middle of the interval
+  assert.equal(dotsPath([{ ts: 0, value: 1 }], iv, X, Y), 'M1.50,1.00h0');
+});

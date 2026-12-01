@@ -120,3 +120,56 @@ export function intervalText(start, iv, sameDay = false) {
   const day = sameDay ? '' : `${fmtDate(start, dayFmt)} `;
   return `${day}${fmtDate(start, timeFmt)}–${fmtDate(end, timeFmt)}`;
 }
+
+// ---- graph styles: line, bars or dots ------------------------------------------------------------------------
+// layout "style" on a graph (one function, or a group): "line" (default), "bar" or "dots". Bars suit counts per
+// period (one value per day, visitors per hour), where a line between the values would suggest a course that does
+// not exist; dots suit scattered readings.
+
+export const CHART_STYLES = [
+  ['line', 'Linje'],
+  ['bar', 'Staplar'],
+  ['dots', 'Punkter'],
+];
+
+/** The style a graph's layout entry asks for, "line" when missing or unknown. */
+export const chartStyle = (layout) => (CHART_STYLES.some(([s]) => s === layout?.style) ? layout.style : 'line');
+
+/** The usual distance between raw readings (the median step), for the width of their bars; 0 with fewer than two. */
+export function typicalStep(points) {
+  const d = [];
+  for (let i = 1; i < points.length; i++) if (points[i].ts > points[i - 1].ts) d.push(points[i].ts - points[i - 1].ts);
+  if (!d.length) return 0;
+  d.sort((a, b) => a - b);
+  return d[Math.floor(d.length / 2)];
+}
+
+/**
+ * The bars of one series: a rectangle from `base` to each value. An interval (aggregated) fills its interval, a raw
+ * reading (or a live one) is centred on its time, `step` wide. Values sparser than the intervals (one a day, in 3 h
+ * intervals) get the width of their step, centred on their interval, so they do not shrink to slivers. With several
+ * series (`count`), each one takes its own part of the slot (`index`), side by side. `gap` is the share of a slot
+ * left empty between bars.
+ */
+export function barRects(points, { iv = 0, step = 0, X, Y, base, index = 0, count = 1, gap = 0.2 }) {
+  const out = [];
+  const y0 = Y(base);
+  for (const p of points) {
+    const whole = iv && !p.live; // an interval
+    const width = Math.max(whole ? iv : 0, step || iv);
+    if (!(width > 0)) continue;
+    const start = whole && width === iv ? p.ts : (whole ? p.ts + iv / 2 : p.ts) - width / 2;
+    const x0 = X(start);
+    const slot = X(start + width) - x0;
+    const each = (slot * (1 - gap)) / count;
+    const x = x0 + (slot * gap) / 2 + index * each;
+    const y = Y(p.value);
+    out.push({ x, width: Math.max(0.15, each), y: Math.min(y, y0), height: Math.abs(y0 - y), point: p });
+  }
+  return out;
+}
+
+/** The dots of one series as one path: a zero-length segment per value (drawn with a round line cap). */
+export function dotsPath(points, iv, X, Y) {
+  return points.map((p) => `M${X(iv ? midOf(p, iv) : p.ts).toFixed(2)},${Y(p.value).toFixed(2)}h0`).join('');
+}
