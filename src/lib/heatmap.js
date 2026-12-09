@@ -1,5 +1,5 @@
 // Heat map: how much each cell of an area was used over a period, from any sensor that can place people or
-// objects on a grid (lidar, radar, an optical sensor or camera). The values arrive on one function, a message per
+// objects on a grid (radar, lidar or a camera). The values arrive on one function, a message per
 // period; the shape of the area (grid, cell size, the sensor's place and named zones) on another, as JSON in "msg".
 //
 //   cells    {"v":1,"g":[cols,rows],"c":{"<index>":<value>,…}}     index = row × cols + col, row 0 at the top,

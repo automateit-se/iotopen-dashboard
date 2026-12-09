@@ -165,7 +165,7 @@ export const FUNCTION_WIDGETS = [
   { id: 'sum', label: 'Summa per period', help: 'Förbrukningen idag, denna vecka, denna månad … som stora tal, från en mätarställning eller förbrukning per värde.' },
   { id: 'button', label: 'Tryckknapp', help: 'Fjädrande knapp, t.ex. dörrklocka: skickar ett värde när den trycks ned och (valfritt) ett när den släpps.' },
   { id: 'mode', label: 'Läge', help: 'Installationens läge från appen Läge (Hemma, Borta, Semester …): en knapp per läge, det aktuella markerat. Byter läge via topic_write.' },
-  { id: 'heatmap', label: 'Värmekarta', help: 'Hur mycket varje ruta av en yta har använts under vald period, t.ex. vistelsetid per ruta på ett golv, en plan eller ett torg. Funktionens meddelanden innehåller rutorna; en annan funktion beskriver ytan (rutnät, rutstorlek, zoner). Passar data från lidar, radar eller en optisk sensor eller kamera.' },
+  { id: 'heatmap', label: 'Värmekarta', help: 'Hur mycket varje ruta av en yta har använts under vald period, t.ex. vistelsetid per ruta på ett golv, en plan eller ett torg. Funktionens meddelanden innehåller rutorna; en annan funktion beskriver ytan (rutnät, rutstorlek, zoner). Passar data från radar, lidar eller kamera.' },
   { id: 'schedule', label: 'Schema', help: 'Veckoschema: vilka dagar och tider funktionen får vilket värde, och nästa ändring. Kräver edge-appen Schemaläggare på installationens gateway: den kör schemat i lokal tid och även utan internet.' },
 ];
 export const DEVICE_WIDGETS = [
