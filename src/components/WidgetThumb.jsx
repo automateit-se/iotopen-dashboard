@@ -85,6 +85,16 @@ const DRAW = {
       <rect x="42" y="30" width="14" height="5" rx="2.5" className="th-off" />
     </>
   ),
+  heatmap: (
+    <>
+      {[0, 1, 2, 3].map((r) =>
+        [0, 1, 2, 3, 4, 5].map((c) => {
+          const v = [0.15, 0.3, 0.9, 1, 0.45, 0.15, 0.2, 0.6, 1, 0.8, 0.3, 0.1, 0.1, 0.35, 0.55, 0.4, 0.15, 0.05, 0.05, 0.15, 0.25, 0.2, 0.1, 0.05][r * 6 + c];
+          return <rect key={`${r}-${c}`} x={8 + c * 8.2} y={4 + r * 8.2} width="7.4" height="7.4" rx="1" className="th-fill" opacity={v} />;
+        }),
+      )}
+    </>
+  ),
   schedule: (
     <>
       {[10, 20, 30].map((y, i) => (

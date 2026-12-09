@@ -4,6 +4,21 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 
+// the made-up kitchen's shape, as a presence sensor reports it: a 16 × 16 grid of 0.5 m, the sensor in the middle of
+// the top edge, three zones
+const HEAT_SHAPE = {
+  v: 1,
+  g: [16, 16],
+  cell: 0.5,
+  unit: 's',
+  origin: [8, 0],
+  zones: [
+    { name: 'Kök', color: '#9ca3af', rects: [[4, 0, 12, 6]] },
+    { name: 'Köksö', color: '#f5c400', rects: [[5, 7, 9, 11]] },
+    { name: 'Matbord', color: '#2563eb', rects: [[4, 11, 9, 16]] },
+  ],
+};
+
 const PORT = Number(process.env.PORT || 8787);
 const now = () => Math.floor(Date.now() / 1000);
 let nextId = 100;
@@ -211,6 +226,12 @@ function signal(iid, topic, gen) {
   fn(iid, hall, 'text', 'Termostat hall Läge', `${tp}/mode`, { topic_write: `set/${tp}/mode`, 'ha.hvac_modes': 'off,heat,auto', 'ha.part': 'mode' });
   fn(iid, hall, 'text', 'Termostat hall Drift', `${tp}/action`, { 'ha.part': 'action' });
   thermostats.set(tp, { iid, client: 5001 });
+  // a presence sensor that places people on a 16 × 16 grid of 0.5 m cells (radar; lidar or a camera work the same
+  // way): seconds per cell every 5 minutes on one function, the area's shape (cells, zones) on another
+  const pres = dev(iid, 'presence', 'Närvarosensor kök');
+  fn(iid, pres, 'heatmap', 'Vistelse per ruta, kök', 'obj/presence/1/cells', { format: '%d s', unit: 's', 'dashboard.widget': 'heatmap', 'dashboard.color': '#ea580c' });
+  fn(iid, pres, 'heatmap_shape', 'Ytans form, kök', 'obj/presence/1/shape', { visible: 'false' });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/presence/1/shape', value: 3, msg: JSON.stringify(HEAT_SHAPE), timestamp: now() - 7 * 86400 });
   // the edge app Schemaläggare: its status function, and a week schedule for the hall thermostat's set point
   fn(iid, null, 'scheduler_status', 'Schemaläggare', 'obj/automateit/scheduler/status', { state_running: '0', text_running: 'Igång', state_paused: '1', text_paused: 'Pausad, tiden är inte känd', state_offline: '2', text_offline: 'Igång med sparade scheman' });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/automateit/scheduler/status', value: 0, msg: 'Tiden kommer från gatewayens klocka (RTC) · 3 scheman · Europe/Stockholm', timestamp: now() - 60 });
@@ -278,6 +299,34 @@ for (const s of signals) {
       older.push({ client_id: clientOf(temp.iid), installation_id: temp.iid, timestamp: ts, topic: temp.topic, value: +(temp.gen(ts) + warm).toFixed(2), msg: '' });
     }
     logs.unshift(...older);
+  }
+}
+
+// 7 days of a kitchen's presence heat map, every 5 minutes: busy round the island and the table by day, quiet at night
+{
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const spots = [[6.5, 8.5, 1.6, 1], [6, 13, 1.4, 0.8], [11, 4, 1, 0.35], [8, 2, 2.5, 0.25]]; // col, row, spread, weight
+  for (let ts = Math.floor((now() - 7 * 86400) / 300) * 300; ts <= now() - 60; ts += 300) {
+    const hour = new Date(ts * 1000).getHours();
+    const busy = hour >= 7 && hour < 23 ? (hour >= 17 && hour < 20 ? 1 : 0.45) : 0.02;
+    const c = {};
+    let total = 0;
+    if (rnd() < busy) {
+      for (let k = 0; k < 6; k++) {
+        const sp = spots[Math.floor(rnd() * spots.length)];
+        if (rnd() > sp[3] + 0.2) continue;
+        const col = Math.round(sp[0] + (rnd() - 0.5) * 2 * sp[2]);
+        const row = Math.round(sp[1] + (rnd() - 0.5) * 2 * sp[2]);
+        if (col < 0 || col > 15 || row < 0 || row > 15) continue;
+        const sec = Math.round(10 + rnd() * 60);
+        c[row * 16 + col] = (c[row * 16 + col] || 0) + sec;
+        total += sec;
+      }
+    }
+    const e = { client_id: 5001, installation_id: 1001, timestamp: ts, topic: 'obj/presence/1/cells', value: total, msg: JSON.stringify({ v: 1, g: [16, 16], c }) };
+    logs.push(e);
+    setStatus(e);
   }
 }
 
@@ -390,6 +439,8 @@ function addFile(iid, name, mime, buf) {
 }
 
 // an image for the image widget: a plan of the office, as an installation file
+// a kitchen of 8 × 8 m to put under the presence heat map: counters, an island and a table
+addFile(1001, 'planritning-kok.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f4f7f9"/><g fill="#dfe7ec" stroke="#0d3e53" stroke-width="3"><rect x="100" y="0" width="210" height="45"/><rect x="310" y="0" width="45" height="150"/><rect x="135" y="180" width="80" height="85" rx="6"/><rect x="115" y="295" width="100" height="80" rx="10"/></g><g fill="none" stroke="#0d3e53" stroke-width="8"><path d="M0 0H400V400H0Z"/></g><g font-family="sans-serif" font-size="15" fill="#0d3e53"><text x="120" y="28">Bänk</text><text x="300" y="390">Vardagsrum</text></g></svg>'));
 addFile(1001, 'planritning-kontoret.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260"><rect width="400" height="260" fill="#f4f7f9"/><g fill="none" stroke="#0d3e53" stroke-width="6"><rect x="20" y="20" width="360" height="220"/><path d="M200 20v90M200 150v90M20 130h120M260 130h120"/></g><g font-family="sans-serif" font-size="18" fill="#0d3e53"><text x="60" y="80">Kontor</text><text x="250" y="80">Mötesrum</text><text x="60" y="200">Kök</text><text x="250" y="200">Entré</text></g><circle cx="300" cy="215" r="8" fill="#16a34a"/></svg>'));
 
 // ---------------- http helpers ----------------

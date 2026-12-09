@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { lynx } from '../api/lynx.js';
+import { HEATMAP_DEFAULTS, parseGeometry } from '../lib/heatmap.js';
+import { displayName, imageFiles } from '../lib/images.js';
 import { PENDING_LORA, PENDING_META, pendingTimeout } from '../lib/pending.js';
 import { SCHEDULER_TYPE, SCHEDULER_URL } from '../lib/schedule.js';
 import { Modal, Field, errText } from './Modal.jsx';
@@ -124,6 +127,19 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
   const [hours, setHours] = useState(base.hours ?? 24);
   const [aggr, setAggr] = useState(base.aggr || 'avg');
   const [style, setStyle] = useState(chartStyle(base));
+  // heat map: the function with the area's shape, an image under the grid and how much of it shows
+  const [shape, setShape] = useState(base.shape ? String(base.shape) : '');
+  const [hmImage, setHmImage] = useState(type === 'heatmap' ? base.image || '' : '');
+  const [hmOpacity, setHmOpacity] = useState(base.imageOpacity ?? HEATMAP_DEFAULTS.imageOpacity);
+  const [images, setImages] = useState(null);
+  useEffect(() => {
+    if (type !== 'heatmap' || images) return;
+    lynx
+      .files(iid)
+      .then((all) => setImages(imageFiles(all || [])))
+      .catch(() => setImages([]));
+  }, [type, iid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shapes = type === 'heatmap' ? (raw?.functions || []).filter((f) => f.id !== obj.id && parseGeometry(valueOf?.(f)?.msg)) : [];
   // value: Minigraf (a small curve with MIN / MEDEL / MAX under the value)
   const [spark, setSpark] = useState(!!base.spark);
   const [sparkStats, setSparkStats] = useState(base.stats !== false);
@@ -199,6 +215,11 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
         Object.assign(params, { min: Number(min), max: max === '' ? '' : Number(max) });
       }
       if (type === 'chart') Object.assign(params, { hours: Number(hours), aggr, style });
+      if (type === 'heatmap') {
+        const op = Math.round(Number(hmOpacity));
+        if (!(op >= 0 && op <= 100)) throw new Error('Bildens synlighet: 0-100 %.');
+        Object.assign(params, { hours: Number(hours), shape: shape ? Number(shape) : '', image: hmImage, imageOpacity: op });
+      }
       if (type === 'thermostat') {
         const rows = zoneRows.map((z, i) => ({ ...z, last: i === zoneRows.length - 1 }));
         const zones = [];
@@ -616,6 +637,48 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
             <input type="number" value={max} onChange={(e) => setMax(e.target.value)} placeholder="automatiskt" />
           </Field>
         </div>
+      )}
+      {type === 'heatmap' && (
+        <>
+          <Field label="Standardintervall" help="Värmekartan summerar alla perioder i intervallet. Tittaren kan byta intervall utan att något sparas.">
+            <select value={hours} onChange={(e) => setHours(e.target.value)}>
+              {RANGE_OPTIONS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Ytans form" help="Funktionen vars senaste meddelande beskriver ytan: rutnät, rutstorlek, sensorns plats och zoner. Automatiskt = en sådan funktion på samma enhet.">
+            <select value={shape} onChange={(e) => setShape(e.target.value)}>
+              <option value="">Automatiskt</option>
+              {shapes.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {fnName(f)}
+                </option>
+              ))}
+              {shape && !shapes.some((f) => String(f.id) === shape) && <option value={shape}>Funktion {shape} (inget meddelande ännu)</option>}
+            </select>
+          </Field>
+          <div className="row gap">
+            <Field label="Bild under rutnätet" help="T.ex. en planritning eller en bild från kameran, sträckt över hela rutnätet. Bilder laddas upp med widgeten Bild.">
+              <select value={hmImage} onChange={(e) => setHmImage(e.target.value)}>
+                <option value="">Ingen</option>
+                {(images || []).map((f) => (
+                  <option key={f.id} value={f.name}>
+                    {displayName(f.name)}
+                  </option>
+                ))}
+                {hmImage && images && !images.some((f) => f.name === hmImage) && <option value={hmImage}>{displayName(hmImage)} (finns inte)</option>}
+              </select>
+            </Field>
+            {hmImage && (
+              <Field label="Bildens synlighet (%)">
+                <input type="number" min="0" max="100" step="5" value={hmOpacity} onChange={(e) => setHmOpacity(e.target.value)} />
+              </Field>
+            )}
+          </div>
+        </>
       )}
       {type === 'chart' && (
         <Field label="Standardintervall" help="Tittaren kan byta intervall och zooma i grafen utan att något sparas.">
