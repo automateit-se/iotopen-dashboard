@@ -4,6 +4,7 @@ import { fnName, writeTopic, onOffTopics, rangeOf, isBinary, isHidden, stateColo
 import { Icon } from '../icons.jsx';
 import { FitText } from '../FitText.jsx';
 import { ImageWidget } from './Image.jsx';
+import { HeatmapWidget } from './Heatmap.jsx';
 import { TimelineWidget } from './Timeline.jsx';
 import { MultiChartWidget } from './MultiChart.jsx';
 import { TrackerWidget } from './Tracker.jsx';
@@ -492,5 +493,6 @@ export const WIDGET_COMPONENTS = {
   media: MediaWidget,
   thermostat: ThermostatWidget,
   schedule: ScheduleWidget,
+  heatmap: HeatmapWidget,
   missing: MissingWidget,
 };

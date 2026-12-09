@@ -169,7 +169,7 @@ export async function loadRecent(iid, clientId, topics, from, to, max) {
     all.push(...(r?.data || []));
     if ((r?.data || []).length < PAGE) break;
   }
-  for (const e of all.reverse()) byTopic.get(e.topic)?.push({ ts: e.timestamp, value: e.value });
+  for (const e of all.reverse()) byTopic.get(e.topic)?.push({ ts: e.timestamp, value: e.value, msg: e.msg || '' });
   return byTopic;
 }
 
