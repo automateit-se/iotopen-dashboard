@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { lynx } from '../api/lynx.js';
-import { HEATMAP_DEFAULTS, parseGeometry } from '../lib/heatmap.js';
+import { HEATMAP_DEFAULTS, TRAIL_DEFAULT_S, parseGeometry } from '../lib/heatmap.js';
 import { displayName, imageFiles } from '../lib/images.js';
 import { PENDING_LORA, PENDING_META, pendingTimeout } from '../lib/pending.js';
 import { SCHEDULER_TYPE, SCHEDULER_URL } from '../lib/schedule.js';
@@ -12,6 +12,8 @@ import { CHART_STYLES, chartStyle } from '../lib/buckets.js';
 import { STATUS_META, STATUS_TEXT, parseLimits } from '../lib/status.js';
 import { FUNCTION_WIDGETS, DEVICE_WIDGETS, DEFAULT_LAYOUT, OBJ_META, WIDTH_OPTIONS, HALF_HEIGHT_TYPES, heightOptions, writeTopic, onOffTopics, controlTopic, topicKeys, isHidden, stateColorKey, widgetTypes, WIDGET_LABEL, SERIES_COLORS, fnName, safeColor, unitOf, isDiscrete, writeObjectMeta } from '../lib/dashboard.js';
 import { SPARK_RANGES } from '../lib/sparkline.js';
+
+const TRAIL_CHOICES = [5, 15, 30, 60, 120, 300, 600];
 import { DEFAULT_ZONES, zonesOf } from '../lib/thermostat.js';
 import { stateMap } from '../lib/format.js';
 import { FunctionLimits, LimitsEditor } from './LimitsEditor.jsx';
@@ -131,6 +133,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
   const [shape, setShape] = useState(base.shape ? String(base.shape) : '');
   const [hmImage, setHmImage] = useState(type === 'heatmap' ? base.image || '' : '');
   const [hmOpacity, setHmOpacity] = useState(base.imageOpacity ?? HEATMAP_DEFAULTS.imageOpacity);
+  const [hmTrail, setHmTrail] = useState(base.trail ? String(base.trail) : '');
   const [images, setImages] = useState(null);
   useEffect(() => {
     if (type !== 'heatmap' || images) return;
@@ -218,7 +221,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
       if (type === 'heatmap') {
         const op = Math.round(Number(hmOpacity));
         if (!(op >= 0 && op <= 100)) throw new Error('Bildens synlighet: 0-100 %.');
-        Object.assign(params, { hours: Number(hours), shape: shape ? Number(shape) : '', image: hmImage, imageOpacity: op });
+        Object.assign(params, { hours: Number(hours), shape: shape ? Number(shape) : '', image: hmImage, imageOpacity: op, trail: hmTrail ? Number(hmTrail) : '' });
       }
       if (type === 'thermostat') {
         const rows = zoneRows.map((z, i) => ({ ...z, last: i === zoneRows.length - 1 }));
@@ -678,6 +681,17 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
               </Field>
             )}
           </div>
+          <Field label="Spår i Live" help={`Hur länge spåret efter en person ligger kvar som en bleknande linje. "Från sensorn" tar trail_s ur formens meddelande (metadata heatmap.trail_s på sensorns device), annars ${TRAIL_DEFAULT_S} s.`}>
+            <select value={hmTrail} onChange={(e) => setHmTrail(e.target.value)}>
+              <option value="">Från sensorn</option>
+              {TRAIL_CHOICES.map((v) => (
+                <option key={v} value={v}>
+                  {v < 60 ? `${v} s` : `${v / 60} min`}
+                </option>
+              ))}
+              {hmTrail && !TRAIL_CHOICES.includes(Number(hmTrail)) && <option value={hmTrail}>{hmTrail} s</option>}
+            </select>
+          </Field>
         </>
       )}
       {type === 'chart' && (

@@ -13,7 +13,12 @@
 //            on "<live>/positions" as {"v":1,"p":[[col,row],…]} (grid units, fractions allowed), sent on request
 //            ("auto": a message on "<live>/want" asks for a minute), always ("on") or never ("off").
 
-export const HEATMAP_DEFAULTS = { hours: 24, shape: '', image: '', imageOpacity: 60 };
+export const HEATMAP_DEFAULTS = { hours: 24, shape: '', image: '', imageOpacity: 60, trail: '' };
+/** How long the live positions stay as fading dots: the widget's choice, else the shape's "trail_s", else 15 s. */
+export const TRAIL_DEFAULT_S = 15;
+export const TRAIL_MAX_S = 600;
+const trailOk = (v) => (v === '' || v === null || v === undefined ? null : Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= TRAIL_MAX_S ? Number(v) : null);
+export const trailSeconds = (layout, geom) => trailOk(layout?.trail) ?? geom?.trail ?? TRAIL_DEFAULT_S;
 const MAX_CELLS = 4096;
 
 const okGrid = (g) => Array.isArray(g) && g.length === 2 && g.every((n) => Number.isInteger(n) && n > 0) && g[0] * g[1] <= MAX_CELLS;
@@ -62,7 +67,7 @@ export function parseGeometry(msg) {
   // positions in real time: "<live>/positions" (not stored by IoT Open: live/…), asked for on "<live>/want"
   const live = typeof d.live === 'string' && /^live\/[\w./-]+$/.test(d.live) ? d.live.replace(/\/$/, '') : '';
   const liveMode = !live ? 'off' : ['auto', 'on', 'off'].includes(d.live_mode) ? d.live_mode : 'auto';
-  return { grid: [cols, rows], cell, unit: typeof d.unit === 'string' ? d.unit.slice(0, 12) : 's', origin, zones, live, liveMode };
+  return { grid: [cols, rows], cell, unit: typeof d.unit === 'string' ? d.unit.slice(0, 12) : 's', origin, zones, live, liveMode, trail: trailOk(d.trail_s) };
 }
 
 /**
@@ -284,4 +289,47 @@ export function parseLive(msg, grid) {
   if (!d || d.v !== 1 || !Array.isArray(d.p)) return null;
   const [cols, rows] = grid || [Infinity, Infinity];
   return d.p.filter((q) => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite) && q[0] >= 0 && q[0] <= cols && q[1] >= 0 && q[1] <= rows).map((q) => [q[0], q[1]]);
+}
+
+/** Relative luminance (0-1) of a #rrggbb colour. */
+export function luminance(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || ''));
+  if (!m) return null;
+  const lin = (c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = m.slice(1).map((x) => lin(parseInt(x, 16)));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * A zone's colour to draw with, or '' for the text colour: a colour (e.g. white from the sensor's app) that would
+ * all but vanish on the page's background, very light on a light page or very dark on a dark one, is not used.
+ */
+export function zoneInk(hex, dark) {
+  const l = luminance(hex);
+  if (l === null) return '';
+  return (dark ? l < 0.03 : l > 0.7) ? '' : hex;
+}
+
+/**
+ * The live trail as line segments: each position joined to the nearest one in the frame before (the same person,
+ * as far as one can tell), when it is at most `jump` cells away. Frames are { t (ms), p: [[x, y], …] }, oldest first;
+ * age 0 is now and 1 the end of the trail. An empty frame (nobody there) breaks the lines.
+ */
+export function trailSegments(frames, now, trailMs, jump = 3) {
+  const out = [];
+  for (let i = 1; i < frames.length; i++) {
+    const age = (now - frames[i].t) / trailMs;
+    if (age >= 1) continue;
+    const before = frames[i - 1].p;
+    for (const [x, y] of frames[i].p) {
+      let best = null;
+      let bd = jump * jump;
+      for (const [a, b] of before) {
+        const d = (a - x) ** 2 + (b - y) ** 2;
+        if (d <= bd) [best, bd] = [[a, b], d];
+      }
+      if (best) out.push({ x1: best[0], y1: best[1], x2: x, y2: y, age: Math.max(0, age) });
+    }
+  }
+  return out;
 }

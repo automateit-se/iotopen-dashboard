@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { normTopic } from '../../api/lynx.js';
 import { loadRecent } from '../../lib/history.js';
 import { fnName } from '../../lib/dashboard.js';
@@ -15,6 +15,8 @@ import {
   outline,
   parseGeometry,
   parseLive,
+  trailSegments,
+  trailSeconds,
   parsePeriods,
   profileMax,
   profileWindow,
@@ -25,14 +27,15 @@ import {
   windowMax,
   windowsFor,
   zoneCells,
+  zoneInk,
 } from '../../lib/heatmap.js';
+import { useDark } from './MultiChart.jsx';
 import { findImage, imageUrl, installationFiles } from '../../lib/images.js';
 import { RangePicker, useTimeWindow } from './RangePicker.jsx';
 
 const MAX_PERIODS = 20000;
 const LIVE_ASK_MS = 30000; // "auto": asked again while live is on (the sensor answers for a minute)
 const LIVE_OFF_MS = 10 * 60000; // live turns itself off after 10 minutes
-const TRAIL_MS = 5000; // how long a position fades
 const DAY_STEP = 900; // a typical day in 15-minute buckets
 const MODES = [
   ['all', 'Hela perioden'],
@@ -124,22 +127,28 @@ export function HeatmapWidget({ w, ctx, iid }) {
   const sum = useMemo(() => (entries ? sumCells(entries, tw.win.from, tw.win.to) : null), [entries, tw.win.from, tw.win.to]);
   const grid = sum?.grid || geom?.grid;
   const unit = geom?.unit ?? 's';
+  const dark = useDark();
   const zones = useMemo(() => {
     if (!geom || !grid || geom.grid[0] !== grid[0] || geom.grid[1] !== grid[1]) return [];
     return geom.zones.map((z) => {
       const cells = zoneCells(z, grid[0]);
-      return { ...z, cells, edges: outline(cells, grid[0]), centre: centreOf(cells, grid[0]) };
+      // the colour drawn with: '' (the text colour) where the zone's own would vanish, e.g. white on a light page
+      return { ...z, ink: zoneInk(z.color, dark), cells, edges: outline(cells, grid[0]), centre: centreOf(cells, grid[0]) };
     });
-  }, [geom, grid]);
+  }, [geom, grid, dark]);
 
   const liveTopic = geom?.live && geom.liveMode !== 'off' ? geom.live : '';
+  // how long a position stays as a fading dot (the widget's choice, else the sensor's "trail_s")
+  const trailMs = trailSeconds(w.layout, geom) * 1000;
+  const trailRef = useRef(trailMs);
+  trailRef.current = trailMs;
   useEffect(() => {
     if (!liveOn || !liveTopic || !ctx.watchTopic) return;
     setFrames([]);
     setLiveSince(Date.now());
     const off = ctx.watchTopic(`${liveTopic}/positions`, (pl) => {
       const p = parseLive(pl?.msg, grid);
-      if (p) setFrames((f) => [...f.filter((x) => x.t > Date.now() - TRAIL_MS), { t: Date.now(), p }]);
+      if (p) setFrames((f) => [...f.filter((x) => x.t > Date.now() - trailRef.current), { t: Date.now(), p }]);
     });
     const ask = () => geom.liveMode === 'auto' && ctx.publish(`${liveTopic}/want`, 1);
     ask();
@@ -256,7 +265,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
                 )}
               <path d={Array.from({ length: cols - 1 }, (_, c) => `M${c + 1},0V${rows}`).join('') + Array.from({ length: rows - 1 }, (_, r) => `M0,${r + 1}H${cols}`).join('')} className="hmap-grid" vectorEffect="non-scaling-stroke" />
               {zones.map((z, k) => (
-                <path key={k} d={z.edges.map(([a, b, c, d]) => `M${a},${b}L${c},${d}`).join('')} className="hmap-zone" style={z.color ? { stroke: z.color } : undefined} vectorEffect="non-scaling-stroke" />
+                <path key={k} d={z.edges.map(([a, b, c, d]) => `M${a},${b}L${c},${d}`).join('')} className="hmap-zone" style={z.ink ? { stroke: z.ink } : undefined} vectorEffect="non-scaling-stroke" />
               ))}
               {zones.map((z, k) =>
                 z.name ? (
@@ -267,14 +276,10 @@ export function HeatmapWidget({ w, ctx, iid }) {
               )}
               {geom?.origin && <circle cx={geom.origin[0]} cy={geom.origin[1]} r={Math.max(0.25, Math.min(cols, rows) / 40)} className="hmap-origin" />}
               {liveOn &&
-                frames.map((f) => {
-                  const age = (nowMs - f.t) / TRAIL_MS;
-                  if (age >= 1) return null;
-                  const last = f === latest;
-                  return f.p.map(([x, y], k) => (
-                    <circle key={`${f.t}-${k}`} cx={x} cy={y} r={last ? 0.42 : 0.22} className={last ? 'hmap-live' : 'hmap-trail'} opacity={last ? 1 : (1 - age) * 0.6} vectorEffect="non-scaling-stroke" />
-                  ));
-                })}
+                trailSegments(frames, nowMs, trailMs).map((g, k) => (
+                  <line key={`s${k}`} x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} className="hmap-trail" opacity={(1 - g.age) * 0.75} vectorEffect="non-scaling-stroke" />
+                ))}
+              {liveOn && latest && latest.p.map(([x, y], k) => <circle key={`p${k}`} cx={x} cy={y} r={0.42} className="hmap-live" vectorEffect="non-scaling-stroke" />)}
               {hover !== null && <rect x={hover % cols} y={Math.floor(hover / cols)} width="1" height="1" className="hmap-hover" vectorEffect="non-scaling-stroke" />}
             </svg>
           </div>
@@ -327,7 +332,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
                 <rect x={win[0] % tl.count} y="0" width={Math.min(width, tl.count)} height="100" className="hmap-band" />
                 {win[1] > tl.count && <rect x="0" y="0" width={win[1] - tl.count} height="100" className="hmap-band" />}
                 {(() => {
-                  const series = zones.length ? zones.map((z, k) => [curve.zones[k], z.color || 'var(--text)']) : [[curve.total, 'var(--tile-color)']];
+                  const series = zones.length ? zones.map((z, k) => [curve.zones[k], z.ink || 'var(--text)']) : [[curve.total, 'var(--tile-color)']];
                   const m = Math.max(1e-9, ...series.flatMap(([a]) => Array.from(a)));
                   return series.map(([a, c], k) => (
                     <path key={k} d={Array.from(a, (v, b) => `${b ? 'L' : 'M'}${(b + 0.5).toFixed(1)},${(96 - (v / m) * 90).toFixed(1)}`).join('')} fill="none" stroke={c} strokeWidth="2" vectorEffect="non-scaling-stroke" />
@@ -357,7 +362,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
                 <div className="hmap-keys">
                   {zones.map((z, k) => (
                     <span key={k}>
-                      <span className="swatch-dot" style={{ background: z.color || 'var(--text)' }} /> {z.name}
+                      <span className="swatch-dot" style={{ background: z.ink || 'var(--text)' }} /> {z.name}
                     </span>
                   ))}
                 </div>

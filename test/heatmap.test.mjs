@@ -135,3 +135,47 @@ test('live: the topic and mode from the shape, positions from a message', async 
   assert.deepEqual(parseLive('{"v":1,"p":[]}', [16, 16]), []);
   assert.equal(parseLive('nope', [16, 16]), null);
 });
+
+test('zone colours that would vanish on the background give way to the text colour', async () => {
+  const { zoneInk, luminance } = await import('../src/lib/heatmap.js');
+  assert.equal(luminance('#ffffff'), 1);
+  assert.equal(luminance('#000000'), 0);
+  assert.equal(luminance('nope'), null);
+  // light page: white and near-white go, the sensor's yellow and blue stay
+  assert.equal(zoneInk('#ffffff', false), '');
+  assert.equal(zoneInk('#f4f4f5', false), '');
+  assert.equal(zoneInk('#ffc800', false), '#ffc800');
+  assert.equal(zoneInk('#0078ff', false), '#0078ff');
+  // dark page: white stays, black goes
+  assert.equal(zoneInk('#ffffff', true), '#ffffff');
+  assert.equal(zoneInk('#000000', true), '');
+  assert.equal(zoneInk('#0078ff', true), '#0078ff');
+  assert.equal(zoneInk('', false), '');
+});
+
+test('live trail: the widget choice, else trail_s from the shape, else 15 s', async () => {
+  const { parseGeometry, trailSeconds } = await import('../src/lib/heatmap.js');
+  const g = (extra) => parseGeometry(JSON.stringify({ v: 1, g: [16, 16], ...extra }));
+  assert.equal(g({}).trail, null);
+  assert.equal(g({ trail_s: 60 }).trail, 60);
+  for (const bad of [0, -5, 601, 2.5, 'x']) assert.equal(g({ trail_s: bad }).trail, null);
+  assert.equal(trailSeconds({}, g({})), 15);
+  assert.equal(trailSeconds({ trail: '' }, g({ trail_s: 60 })), 60);
+  assert.equal(trailSeconds({ trail: 120 }, g({ trail_s: 60 })), 120);
+  assert.equal(trailSeconds({ trail: 9999 }, null), 15);
+});
+
+test('live trail as lines: joined to the nearest earlier position, faded by age, broken by a jump or an empty frame', async () => {
+  const { trailSegments } = await import('../src/lib/heatmap.js');
+  const f = [
+    { t: 0, p: [[1, 1], [10, 10]] },
+    { t: 1000, p: [[2, 1], [10, 11]] },
+    { t: 2000, p: [[9, 9]] }, // 7 cells from [2,1]: not joined to it; 2 from [10,11]: joined
+    { t: 3000, p: [] },
+    { t: 4000, p: [[9, 8]] },
+  ];
+  const s = trailSegments(f, 4000, 4000);
+  assert.deepEqual(s.map((g) => [g.x1, g.y1, g.x2, g.y2]), [[1, 1, 2, 1], [10, 10, 10, 11], [10, 11, 9, 9]]);
+  assert.deepEqual(s.map((g) => g.age), [0.75, 0.75, 0.5]);
+  assert.equal(trailSegments(f, 9000, 4000).length, 0);
+});
