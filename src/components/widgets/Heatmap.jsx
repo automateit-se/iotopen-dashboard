@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { normTopic } from '../../api/lynx.js';
 import { loadRecent } from '../../lib/history.js';
 import { fnName } from '../../lib/dashboard.js';
@@ -15,6 +15,7 @@ import {
   outline,
   parseGeometry,
   parseLive,
+  trailSeconds,
   parsePeriods,
   profileMax,
   profileWindow,
@@ -34,7 +35,6 @@ import { RangePicker, useTimeWindow } from './RangePicker.jsx';
 const MAX_PERIODS = 20000;
 const LIVE_ASK_MS = 30000; // "auto": asked again while live is on (the sensor answers for a minute)
 const LIVE_OFF_MS = 10 * 60000; // live turns itself off after 10 minutes
-const TRAIL_MS = 5000; // how long a position fades
 const DAY_STEP = 900; // a typical day in 15-minute buckets
 const MODES = [
   ['all', 'Hela perioden'],
@@ -137,13 +137,17 @@ export function HeatmapWidget({ w, ctx, iid }) {
   }, [geom, grid, dark]);
 
   const liveTopic = geom?.live && geom.liveMode !== 'off' ? geom.live : '';
+  // how long a position stays as a fading dot (the widget's choice, else the sensor's "trail_s")
+  const trailMs = trailSeconds(w.layout, geom) * 1000;
+  const trailRef = useRef(trailMs);
+  trailRef.current = trailMs;
   useEffect(() => {
     if (!liveOn || !liveTopic || !ctx.watchTopic) return;
     setFrames([]);
     setLiveSince(Date.now());
     const off = ctx.watchTopic(`${liveTopic}/positions`, (pl) => {
       const p = parseLive(pl?.msg, grid);
-      if (p) setFrames((f) => [...f.filter((x) => x.t > Date.now() - TRAIL_MS), { t: Date.now(), p }]);
+      if (p) setFrames((f) => [...f.filter((x) => x.t > Date.now() - trailRef.current), { t: Date.now(), p }]);
     });
     const ask = () => geom.liveMode === 'auto' && ctx.publish(`${liveTopic}/want`, 1);
     ask();
@@ -272,11 +276,11 @@ export function HeatmapWidget({ w, ctx, iid }) {
               {geom?.origin && <circle cx={geom.origin[0]} cy={geom.origin[1]} r={Math.max(0.25, Math.min(cols, rows) / 40)} className="hmap-origin" />}
               {liveOn &&
                 frames.map((f) => {
-                  const age = (nowMs - f.t) / TRAIL_MS;
+                  const age = (nowMs - f.t) / trailMs;
                   if (age >= 1) return null;
                   const last = f === latest;
                   return f.p.map(([x, y], k) => (
-                    <circle key={`${f.t}-${k}`} cx={x} cy={y} r={last ? 0.42 : 0.22} className={last ? 'hmap-live' : 'hmap-trail'} opacity={last ? 1 : (1 - age) * 0.6} vectorEffect="non-scaling-stroke" />
+                    <circle key={`${f.t}-${k}`} cx={x} cy={y} r={last ? 0.42 : 0.24 - age * 0.12} className={last ? 'hmap-live' : 'hmap-trail'} opacity={last ? 1 : (1 - age) * 0.6} vectorEffect="non-scaling-stroke" />
                   ));
                 })}
               {hover !== null && <rect x={hover % cols} y={Math.floor(hover / cols)} width="1" height="1" className="hmap-hover" vectorEffect="non-scaling-stroke" />}

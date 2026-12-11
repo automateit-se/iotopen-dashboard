@@ -152,3 +152,15 @@ test('zone colours that would vanish on the background give way to the text colo
   assert.equal(zoneInk('#0078ff', true), '#0078ff');
   assert.equal(zoneInk('', false), '');
 });
+
+test('live trail: the widget choice, else trail_s from the shape, else 15 s', async () => {
+  const { parseGeometry, trailSeconds } = await import('../src/lib/heatmap.js');
+  const g = (extra) => parseGeometry(JSON.stringify({ v: 1, g: [16, 16], ...extra }));
+  assert.equal(g({}).trail, null);
+  assert.equal(g({ trail_s: 60 }).trail, 60);
+  for (const bad of [0, -5, 601, 2.5, 'x']) assert.equal(g({ trail_s: bad }).trail, null);
+  assert.equal(trailSeconds({}, g({})), 15);
+  assert.equal(trailSeconds({ trail: '' }, g({ trail_s: 60 })), 60);
+  assert.equal(trailSeconds({ trail: 120 }, g({ trail_s: 60 })), 120);
+  assert.equal(trailSeconds({ trail: 9999 }, null), 15);
+});

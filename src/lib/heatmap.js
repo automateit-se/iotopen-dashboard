@@ -13,7 +13,12 @@
 //            on "<live>/positions" as {"v":1,"p":[[col,row],…]} (grid units, fractions allowed), sent on request
 //            ("auto": a message on "<live>/want" asks for a minute), always ("on") or never ("off").
 
-export const HEATMAP_DEFAULTS = { hours: 24, shape: '', image: '', imageOpacity: 60 };
+export const HEATMAP_DEFAULTS = { hours: 24, shape: '', image: '', imageOpacity: 60, trail: '' };
+/** How long the live positions stay as fading dots: the widget's choice, else the shape's "trail_s", else 15 s. */
+export const TRAIL_DEFAULT_S = 15;
+export const TRAIL_MAX_S = 600;
+const trailOk = (v) => (v === '' || v === null || v === undefined ? null : Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= TRAIL_MAX_S ? Number(v) : null);
+export const trailSeconds = (layout, geom) => trailOk(layout?.trail) ?? geom?.trail ?? TRAIL_DEFAULT_S;
 const MAX_CELLS = 4096;
 
 const okGrid = (g) => Array.isArray(g) && g.length === 2 && g.every((n) => Number.isInteger(n) && n > 0) && g[0] * g[1] <= MAX_CELLS;
@@ -62,7 +67,7 @@ export function parseGeometry(msg) {
   // positions in real time: "<live>/positions" (not stored by IoT Open: live/…), asked for on "<live>/want"
   const live = typeof d.live === 'string' && /^live\/[\w./-]+$/.test(d.live) ? d.live.replace(/\/$/, '') : '';
   const liveMode = !live ? 'off' : ['auto', 'on', 'off'].includes(d.live_mode) ? d.live_mode : 'auto';
-  return { grid: [cols, rows], cell, unit: typeof d.unit === 'string' ? d.unit.slice(0, 12) : 's', origin, zones, live, liveMode };
+  return { grid: [cols, rows], cell, unit: typeof d.unit === 'string' ? d.unit.slice(0, 12) : 's', origin, zones, live, liveMode, trail: trailOk(d.trail_s) };
 }
 
 /**
