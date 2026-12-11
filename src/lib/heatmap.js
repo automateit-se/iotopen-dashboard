@@ -9,6 +9,9 @@
 //             "zones":[{"name":"Kök","color":"#f5c400","rects":[[c0,r0,c1,r1],…]}]}
 //            cell = metres per cell; unit "s" = seconds (shown as time), else a unit for counts; origin = the
 //            sensor's place in grid lines; a rect covers cols c0…c1-1 and rows r0…r1-1 (corners in any order).
+//            Optional "live": "live/<path>" and "live_mode": "auto" | "on" | "off": the sensor's positions in real time
+//            on "<live>/positions" as {"v":1,"p":[[col,row],…]} (grid units, fractions allowed), sent on request
+//            ("auto": a message on "<live>/want" asks for a minute), always ("on") or never ("off").
 
 export const HEATMAP_DEFAULTS = { hours: 24, shape: '', image: '', imageOpacity: 60 };
 const MAX_CELLS = 4096;
@@ -56,7 +59,10 @@ export function parseGeometry(msg) {
       return { name: String(z?.name || '').slice(0, 60), color: safeHex(z?.color), rects };
     })
     .filter((z) => z.rects.length);
-  return { grid: [cols, rows], cell, unit: typeof d.unit === 'string' ? d.unit.slice(0, 12) : 's', origin, zones };
+  // positions in real time: "<live>/positions" (not stored by IoT Open: live/…), asked for on "<live>/want"
+  const live = typeof d.live === 'string' && /^live\/[\w./-]+$/.test(d.live) ? d.live.replace(/\/$/, '') : '';
+  const liveMode = !live ? 'off' : ['auto', 'on', 'off'].includes(d.live_mode) ? d.live_mode : 'auto';
+  return { grid: [cols, rows], cell, unit: typeof d.unit === 'string' ? d.unit.slice(0, 12) : 's', origin, zones, live, liveMode };
 }
 
 /**
@@ -271,3 +277,11 @@ export function profileMax(t, width) {
 
 /** Stockholm-style offset from the browser (the viewer's own time zone). */
 export const localOffset = (ts) => -new Date(ts * 1000).getTimezoneOffset() * 60;
+
+/** One live message's positions, [[col, row], …] in grid units inside the grid, or null when it is not one. */
+export function parseLive(msg, grid) {
+  const d = json(msg);
+  if (!d || d.v !== 1 || !Array.isArray(d.p)) return null;
+  const [cols, rows] = grid || [Infinity, Infinity];
+  return d.p.filter((q) => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite) && q[0] >= 0 && q[0] <= cols && q[1] >= 0 && q[1] <= rows).map((q) => [q[0], q[1]]);
+}

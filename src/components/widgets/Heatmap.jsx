@@ -14,6 +14,7 @@ import {
   metresOf,
   outline,
   parseGeometry,
+  parseLive,
   parsePeriods,
   profileMax,
   profileWindow,
@@ -29,6 +30,9 @@ import { findImage, imageUrl, installationFiles } from '../../lib/images.js';
 import { RangePicker, useTimeWindow } from './RangePicker.jsx';
 
 const MAX_PERIODS = 20000;
+const LIVE_ASK_MS = 30000; // "auto": asked again while live is on (the sensor answers for a minute)
+const LIVE_OFF_MS = 10 * 60000; // live turns itself off after 10 minutes
+const TRAIL_MS = 5000; // how long a position fades
 const DAY_STEP = 900; // a typical day in 15-minute buckets
 const MODES = [
   ['all', 'Hela perioden'],
@@ -72,6 +76,11 @@ export function HeatmapWidget({ w, ctx, iid }) {
   const [winIdx, setWinIdx] = useState(2);
   const [pos, setPos] = useState(null); // bucket under the slider; null = the latest / now
   const [playing, setPlaying] = useState(false);
+  // live: the sensor's positions in real time, on top of the map
+  const [liveOn, setLiveOn] = useState(false);
+  const [frames, setFrames] = useState([]); // [{ t (ms), p: [[col, row], …] }]
+  const [liveSince, setLiveSince] = useState(0);
+  const [, setClock] = useState(0);
 
   useEffect(() => {
     if (!topic) return;
@@ -123,6 +132,29 @@ export function HeatmapWidget({ w, ctx, iid }) {
     });
   }, [geom, grid]);
 
+  const liveTopic = geom?.live && geom.liveMode !== 'off' ? geom.live : '';
+  useEffect(() => {
+    if (!liveOn || !liveTopic || !ctx.watchTopic) return;
+    setFrames([]);
+    setLiveSince(Date.now());
+    const off = ctx.watchTopic(`${liveTopic}/positions`, (pl) => {
+      const p = parseLive(pl?.msg, grid);
+      if (p) setFrames((f) => [...f.filter((x) => x.t > Date.now() - TRAIL_MS), { t: Date.now(), p }]);
+    });
+    const ask = () => geom.liveMode === 'auto' && ctx.publish(`${liveTopic}/want`, 1);
+    ask();
+    const asking = setInterval(ask, LIVE_ASK_MS);
+    const fade = setInterval(() => setClock((n) => n + 1), 250);
+    const stop = setTimeout(() => setLiveOn(false), LIVE_OFF_MS);
+    return () => {
+      off();
+      clearInterval(asking);
+      clearInterval(fade);
+      clearTimeout(stop);
+      setFrames([]);
+    };
+  }, [liveOn, liveTopic]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const { from, to } = tw.win;
   const span = to - from;
   const periods = useMemo(() => (entries && mode !== 'all' ? parsePeriods(entries, from, to) : null), [entries, mode, from, to]);
@@ -165,6 +197,18 @@ export function HeatmapWidget({ w, ctx, iid }) {
 
   if (!topic) return <div className="muted small">Funktionen saknar topic_read.</div>;
   const [cols, rows] = grid || [0, 0];
+  const nowMs = Date.now();
+  const latest = frames.length ? frames[frames.length - 1] : null;
+  const fresh = latest && nowMs - latest.t < 3000;
+  const liveText = !liveOn
+    ? ''
+    : fresh
+      ? latest.p.length
+        ? `${latest.p.length} ${latest.p.length === 1 ? 'person' : 'personer'} just nu`
+        : 'Ingen just nu'
+      : nowMs - liveSince < 8000
+        ? 'Väntar på sensorn…'
+        : 'Inget svar från sensorn';
   const sliding = mode !== 'all' && !!now;
   const shown = sliding ? now : sum?.sums;
   const top = sliding ? scaleMax : sum?.max || 0;
@@ -222,6 +266,15 @@ export function HeatmapWidget({ w, ctx, iid }) {
                 ) : null,
               )}
               {geom?.origin && <circle cx={geom.origin[0]} cy={geom.origin[1]} r={Math.max(0.25, Math.min(cols, rows) / 40)} className="hmap-origin" />}
+              {liveOn &&
+                frames.map((f) => {
+                  const age = (nowMs - f.t) / TRAIL_MS;
+                  if (age >= 1) return null;
+                  const last = f === latest;
+                  return f.p.map(([x, y], k) => (
+                    <circle key={`${f.t}-${k}`} cx={x} cy={y} r={last ? 0.42 : 0.22} className={last ? 'hmap-live' : 'hmap-trail'} opacity={last ? 1 : (1 - age) * 0.6} vectorEffect="non-scaling-stroke" />
+                  ));
+                })}
               {hover !== null && <rect x={hover % cols} y={Math.floor(hover / cols)} width="1" height="1" className="hmap-hover" vectorEffect="non-scaling-stroke" />}
             </svg>
           </div>
@@ -247,6 +300,12 @@ export function HeatmapWidget({ w, ctx, iid }) {
                 </button>
               ))}
             </div>
+            {liveTopic && (
+              <button type="button" className={`btn hmap-play hmap-livebtn ${liveOn ? 'on' : ''}`} aria-pressed={liveOn} onClick={() => setLiveOn((v) => !v)} title="Sensorns positioner just nu (sparas inte)">
+                ● Live
+              </button>
+            )}
+            {liveOn && <span className="muted" aria-live="polite">{liveText}</span>}
             {mode !== 'all' && (
               <>
                 <select value={Math.min(winIdx, widths.length - 1)} onChange={(e) => setWinIdx(Number(e.target.value))} aria-label="Fönstrets längd">

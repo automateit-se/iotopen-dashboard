@@ -59,6 +59,7 @@ export function useInstallation(iid) {
   const mqttStore = useRef(null);
   if (!mqttStore.current) mqttStore.current = createMqttStore();
   const filtersRef = useRef([]); // topic filters of the MQTT widgets
+  const watched = useRef(new Map()); // topic -> Set of listeners: topics a widget follows itself (e.g. live/…)
   // the topics whose values are kept (functions' read topics and the edge client's status): nothing else that
   // arrives, e.g. under an MQTT widget's wildcard, grows the store of values
   const knownRef = useRef(new Set());
@@ -101,7 +102,7 @@ export function useInstallation(iid) {
     for (const p of pairs) pairsByRead.current.set(p.read, [...(pairsByRead.current.get(p.read) || []), p]);
     const topics = [...new Set([...r.functions.flatMap((f) => [f.meta?.topic_read, f.meta?.topic_read_onoff]).filter(Boolean), ...pairs.map((p) => p.write)])]
       .map((t) => `${i.client_id}/${normTopic(t)}`);
-    const widgetTopics = filtersRef.current.map((t) => `${i.client_id}/${t}`);
+    const widgetTopics = [...filtersRef.current, ...watched.current.keys()].map((t) => `${i.client_id}/${t}`);
     const bridge = `${i.client_id}/${BRIDGE_STATUS}`;
     knownRef.current = new Set([...topics.map(normTopic), BRIDGE_STATUS]);
     mqttRef.current.setSubscriptions([...topics, ...widgetTopics, ...EVENTS.map((e) => `${i.client_id}/${e}`), bridge, `${i.client_id}/${TIME_REPLY}`]);
@@ -206,6 +207,12 @@ export function useInstallation(iid) {
       if (m[2] === TIME_REPLY) {
         const id = String(payload?.msg ?? '').split(';')[0];
         timeAsks.current.get(id)?.(payload);
+        return;
+      }
+      // a topic a widget follows itself: straight to it, not kept as a value (e.g. a live stream that IoT Open does not store)
+      const own = watched.current.get(m[2]);
+      if (own) {
+        own.forEach((fn) => fn(payload, m[2]));
         return;
       }
       if (m[2] === BRIDGE_STATUS) {
@@ -314,6 +321,23 @@ export function useInstallation(iid) {
     }, POLL_MS);
     return () => clearInterval(t);
   }, [reloadAll]);
+
+  /** Follows a topic of the installation (without the client id) that is no function's: fn(payload) per message. */
+  const watchTopic = useCallback(
+    (topic, fn) => {
+      const t = normTopic(topic);
+      if (!watched.current.has(t)) watched.current.set(t, new Set());
+      watched.current.get(t).add(fn);
+      updateSubscriptions();
+      return () => {
+        const set = watched.current.get(t);
+        set?.delete(fn);
+        if (set && !set.size) watched.current.delete(t);
+        updateSubscriptions();
+      };
+    },
+    [updateSubscriptions],
+  );
 
   const onLive = useCallback((fn) => {
     listeners.current.add(fn);
@@ -435,5 +459,5 @@ export function useInstallation(iid) {
     }
   }, [hasSchedule, reloadSchedules]);
 
-  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, schedules, schedulesError, reloadSchedules, askGatewayTime, onLive, publish, notSent, edge, mqtt, reload: load, fileVersion };
+  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, schedules, schedulesError, reloadSchedules, askGatewayTime, onLive, watchTopic, publish, notSent, edge, mqtt, reload: load, fileVersion };
 }
