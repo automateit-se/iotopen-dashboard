@@ -68,3 +68,55 @@ test('amounts, places and levels', () => {
   assert.equal(metresOf(0, 16, { cell: 0.5 }), null);
   assert.deepEqual([level(0, 10), level(5, 10), level(20, 10), level(1, 0)], [0, 0.5, 1, 0]);
 });
+
+test('over time: buckets, windows and the fixed scale', async () => {
+  const { parsePeriods, timeline, windowCells, windowAt, windowMax, bucketTotals, bucketFor, windowsFor } = await import('../src/lib/heatmap.js');
+  assert.deepEqual([bucketFor(86400), bucketFor(7 * 86400), bucketFor(30 * 86400)], [300, 900, 3600]);
+  assert.deepEqual(windowsFor(86400), [900, 1800, 3600, 10800]);
+  // a 2 × 1 grid; one period every 5 minutes for an hour: cell 0 busy in the first quarter, cell 1 in the last
+  const entries = [];
+  for (let k = 0; k < 12; k++) entries.push({ ts: 1000 + k * 300, msg: m(k < 3 ? { 0: 60 } : k >= 9 ? { 1: 30 } : {}, [2, 1]) });
+  entries.push({ ts: 1500, msg: m({ 0: 5 }, [3, 1]) }); // another grid: left out
+  const p = parsePeriods(entries);
+  assert.equal(p.skipped, 1);
+  const t = timeline(p, 1000, 1000 + 3600, 300);
+  assert.equal(t.count, 12);
+  assert.deepEqual([...windowCells(t, 0, 12)], [180, 90]);
+  assert.deepEqual([...windowCells(t, 0, 3)], [180, 0]);
+  assert.deepEqual([...windowCells(t, 9, 12)], [0, 90]);
+  // a 15-minute window (3 buckets) around bucket 0 is cut at the start; around 11 at the end
+  assert.deepEqual(windowAt(t, 0, 3), [0, 3]);
+  assert.deepEqual(windowAt(t, 11, 3), [9, 12]);
+  assert.deepEqual(windowAt(t, 5, 3), [4, 7]);
+  // the scale's top: the busiest 15 minutes of any cell
+  assert.equal(windowMax(t, 3), 180);
+  assert.equal(windowMax(t, 99), 180);
+  // per bucket, and per zone
+  const z = bucketTotals(t, [new Set([0]), new Set([1])]);
+  assert.deepEqual([...z.total].slice(0, 4), [60, 60, 60, 0]);
+  assert.deepEqual([...z.zones[1]].slice(8), [0, 30, 30, 30]);
+});
+
+test('a typical day: by local time of day, averaged over the days, over midnight', async () => {
+  const { parsePeriods, dayProfile, windowCells, profileWindow, profileMax } = await import('../src/lib/heatmap.js');
+  const day = 86400;
+  // two days in UTC+1: 07:00 local (06:00 UTC) cell 0 has 60 s each day; 23:50 local on day 1 cell 1 has 120 s
+  const t0 = 10 * day;
+  const entries = [
+    { ts: t0 + 6 * 3600, msg: m({ 0: 60 }, [2, 1]) },
+    { ts: t0 + day + 6 * 3600, msg: m({ 0: 60 }, [2, 1]) },
+    { ts: t0 + 22 * 3600 + 50 * 60, msg: m({ 1: 120 }, [2, 1]) },
+  ];
+  const t = dayProfile(parsePeriods(entries), t0, t0 + 2 * day, 3600, () => 3600);
+  assert.equal(t.count, 24);
+  assert.equal(t.days, 2);
+  // 07:00-08:00: 60 s on an average day
+  assert.deepEqual([...windowCells(t, 7, 8)], [60, 0]);
+  // 23:00-24:00: 120 s once in two days, 60 on average
+  assert.deepEqual([...windowCells(t, 23, 24)], [0, 60]);
+  // a 3-hour window centred on midnight (hour 0) wraps: 23:00-02:00
+  const [a, b] = profileWindow(t, 0, 3);
+  assert.deepEqual([a, b], [23, 26]);
+  assert.deepEqual([...windowCells(t, a, b)], [0, 60]);
+  assert.equal(profileMax(t, 1), 60);
+});
