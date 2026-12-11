@@ -219,7 +219,7 @@ export const DEFAULT_LAYOUT = {
   media: { w: 4, h: 2 },
   thermostat: { w: 4, h: 2 },
   schedule: { w: 4, h: 2 },
-  heatmap: { w: 4, h: 3, hours: 24 },
+  heatmap: { w: 4, h: 4, hours: 24 },
   timeline: { w: 8, h: 2, hours: 24 },
   multichart: { w: 4, h: 2, hours: 24 },
   tracker: { w: 4, h: 3, hours: 24, points: 200, pair: 5, fade: true },

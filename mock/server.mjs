@@ -302,24 +302,31 @@ for (const s of signals) {
   }
 }
 
-// 7 days of a kitchen's presence heat map, every 5 minutes: busy round the island and the table by day, quiet at night
+// 7 days of a kitchen's presence heat map, every 5 minutes, with a daily rhythm: the stove in the morning, the island
+// round lunch, the table at dinner, the island now and then all day, quiet at night
 {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const spots = [[6.5, 8.5, 1.6, 1], [6, 13, 1.4, 0.8], [11, 4, 1, 0.35], [8, 2, 2.5, 0.25]]; // col, row, spread, weight
+  const STOVE = [10.5, 2.5, 1.2];
+  const ISLAND = [6.5, 8.5, 1.4];
+  const TABLE = [6, 13, 1.4];
+  const spotsAt = (h) =>
+    h >= 6.5 && h < 9 ? [[STOVE, 0.8], [ISLAND, 0.3]] :
+    h >= 11.5 && h < 13.5 ? [[ISLAND, 0.9], [STOVE, 0.3]] :
+    h >= 17 && h < 19.5 ? [[TABLE, 0.9], [STOVE, 0.4], [ISLAND, 0.3]] :
+    h >= 7 && h < 23 ? [[ISLAND, 0.25], [TABLE, 0.08]] : [];
   for (let ts = Math.floor((now() - 7 * 86400) / 300) * 300; ts <= now() - 60; ts += 300) {
-    const hour = new Date(ts * 1000).getHours();
-    const busy = hour >= 7 && hour < 23 ? (hour >= 17 && hour < 20 ? 1 : 0.45) : 0.02;
+    const d = new Date(ts * 1000);
+    const h = d.getHours() + d.getMinutes() / 60;
     const c = {};
     let total = 0;
-    if (rnd() < busy) {
-      for (let k = 0; k < 6; k++) {
-        const sp = spots[Math.floor(rnd() * spots.length)];
-        if (rnd() > sp[3] + 0.2) continue;
-        const col = Math.round(sp[0] + (rnd() - 0.5) * 2 * sp[2]);
-        const row = Math.round(sp[1] + (rnd() - 0.5) * 2 * sp[2]);
+    for (const [[col0, row0, spread], p] of spotsAt(h)) {
+      if (rnd() > p) continue;
+      for (let k = 0; k < 4; k++) {
+        const col = Math.round(col0 + (rnd() - 0.5) * 2 * spread);
+        const row = Math.round(row0 + (rnd() - 0.5) * 2 * spread);
         if (col < 0 || col > 15 || row < 0 || row > 15) continue;
-        const sec = Math.round(10 + rnd() * 60);
+        const sec = Math.round(15 + rnd() * 50);
         c[row * 16 + col] = (c[row * 16 + col] || 0) + sec;
         total += sec;
       }

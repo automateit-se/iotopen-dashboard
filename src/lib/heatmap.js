@@ -142,3 +142,132 @@ export function metresOf(i, cols, geom) {
 
 /** How strongly a cell is coloured, 0-1: its share of the largest cell. */
 export const level = (v, max) => (max > 0 && v > 0 ? Math.min(1, v / max) : 0);
+
+// ---- over time: a slider along the window, or a typical day ------------------------------------------------
+// The periods are put in buckets (5 min for a day, 15 min for a week, 1 h for longer); a running sum per cell over
+// the buckets (prefix sums) gives any window's cells at once. The scale is the largest cell of any window of the
+// chosen width, so a quiet moment looks quiet and the busiest one full.
+
+/** Bucket length (s) for a window of `span` seconds. */
+export const bucketFor = (span) => (span <= 2 * 86400 ? 300 : span <= 8 * 86400 ? 900 : 3600);
+
+/** The slider's window lengths (s) for a span, shortest first. */
+export function windowsFor(span) {
+  if (span <= 2 * 86400) return [900, 1800, 3600, 3 * 3600];
+  if (span <= 8 * 86400) return [3600, 3 * 3600, 6 * 3600, 86400];
+  return [3 * 3600, 6 * 3600, 86400, 7 * 86400];
+}
+
+/** The periods on the newest grid, parsed once: [{ ts, cells: Map }], and that grid. */
+export function parsePeriods(entries, from = -Infinity, to = Infinity) {
+  const parsed = entries.filter((e) => e.ts >= from && e.ts <= to).map((e) => ({ ts: e.ts, p: parseCells(e.msg) })).filter((e) => e.p);
+  if (!parsed.length) return null;
+  const grid = parsed.reduce((a, b) => (b.ts >= a.ts ? b : a)).p.grid;
+  const periods = parsed.filter((e) => e.p.grid[0] === grid[0] && e.p.grid[1] === grid[1]).map((e) => ({ ts: e.ts, cells: e.p.cells }));
+  return { grid, periods, skipped: parsed.length - periods.length };
+}
+
+/**
+ * Buckets from `from` to `to` with a running sum per cell: prefix[(b + 1) * n + i] = cell i's amount in buckets 0 … b.
+ * A period counts in the bucket its time falls in.
+ */
+export function timeline({ grid, periods }, from, to, step) {
+  const n = grid[0] * grid[1];
+  const count = Math.max(1, Math.ceil((to - from) / step));
+  const per = new Float64Array(count * n);
+  for (const p of periods) {
+    const b = Math.min(count - 1, Math.max(0, Math.floor((p.ts - from) / step)));
+    for (const [i, v] of p.cells) per[b * n + i] += v;
+  }
+  const prefix = new Float64Array((count + 1) * n);
+  for (let b = 0; b < count; b++) for (let i = 0; i < n; i++) prefix[(b + 1) * n + i] = prefix[b * n + i] + per[b * n + i];
+  return { from, step, count, n, prefix };
+}
+
+/** The cells of buckets b0 … b1-1. */
+export function windowCells(t, b0, b1) {
+  const out = new Float64Array(t.n);
+  const rows = t.prefix.length / t.n - 1; // a typical day's running sum goes twice round
+  const a = Math.max(0, Math.min(rows, b0));
+  const z = Math.max(a, Math.min(rows, b1));
+  for (let i = 0; i < t.n; i++) out[i] = t.prefix[z * t.n + i] - t.prefix[a * t.n + i];
+  return out;
+}
+
+/** The buckets of a window of `width` buckets centred on bucket `pos` (cut at the ends). */
+export const windowAt = (t, pos, width) => {
+  const b0 = Math.max(0, Math.min(t.count - width, pos - Math.floor(width / 2)));
+  return [b0, Math.min(t.count, b0 + width)];
+};
+
+/** The largest cell of any window of `width` buckets: the fixed top of the scale while sliding. */
+export function windowMax(t, width) {
+  let max = 0;
+  for (let b0 = 0; b0 + Math.min(width, t.count) <= t.count; b0++) {
+    const b1 = Math.min(t.count, b0 + width);
+    for (let i = 0; i < t.n; i++) {
+      const v = t.prefix[b1 * t.n + i] - t.prefix[b0 * t.n + i];
+      if (v > max) max = v;
+    }
+    if (width >= t.count) break;
+  }
+  return max;
+}
+
+/** Per bucket: the total, and each zone's total (zones as Sets of cell indexes). */
+export function bucketTotals(t, zoneSets = []) {
+  const total = new Float64Array(t.count);
+  const zones = zoneSets.map(() => new Float64Array(t.count));
+  for (let b = 0; b < t.count; b++) {
+    for (let i = 0; i < t.n; i++) {
+      const v = t.prefix[(b + 1) * t.n + i] - t.prefix[b * t.n + i];
+      if (!v) continue;
+      total[b] += v;
+      zoneSets.forEach((z, k) => z.has(i) && (zones[k][b] += v));
+    }
+  }
+  return { total, zones };
+}
+
+/**
+ * A typical day: the periods put in buckets by local time of day (00:00 …), summed over the days and divided by the
+ * number of days the window covers, so a bucket is an average day's amount at that time. `offset(ts)` gives the
+ * local time's offset from UTC in seconds (summer and winter time).
+ */
+export function dayProfile({ grid, periods }, from, to, step, offset) {
+  const n = grid[0] * grid[1];
+  const count = Math.round(86400 / step);
+  const per = new Float64Array(count * n);
+  for (const p of periods) {
+    const local = (((p.ts + offset(p.ts)) % 86400) + 86400) % 86400;
+    const b = Math.min(count - 1, Math.floor(local / step));
+    for (const [i, v] of p.cells) per[b * n + i] += v;
+  }
+  const days = Math.max(1, (to - from) / 86400);
+  // twice round, so a window over midnight is one slice of the running sum (wrap-around)
+  const prefix = new Float64Array((2 * count + 1) * n);
+  for (let b = 0; b < 2 * count; b++) for (let i = 0; i < n; i++) prefix[(b + 1) * n + i] = prefix[b * n + i] + per[(b % count) * n + i] / days;
+  return { from: 0, step, count, n, prefix, days, wrap: true };
+}
+
+/** A typical day's window of `width` buckets centred on `pos`, going over midnight. */
+export const profileWindow = (t, pos, width) => {
+  const b0 = (((pos - Math.floor(width / 2)) % t.count) + t.count) % t.count;
+  return [b0, b0 + Math.min(width, t.count)];
+};
+
+/** The largest cell of any window of `width` buckets in a typical day (over midnight too). */
+export function profileMax(t, width) {
+  let max = 0;
+  const w = Math.min(width, t.count);
+  for (let b0 = 0; b0 < t.count; b0++) {
+    for (let i = 0; i < t.n; i++) {
+      const v = t.prefix[(b0 + w) * t.n + i] - t.prefix[b0 * t.n + i];
+      if (v > max) max = v;
+    }
+  }
+  return max;
+}
+
+/** Stockholm-style offset from the browser (the viewer's own time zone). */
+export const localOffset = (ts) => -new Date(ts * 1000).getTimezoneOffset() * 60;

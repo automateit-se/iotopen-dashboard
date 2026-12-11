@@ -2,11 +2,43 @@ import { useEffect, useMemo, useState } from 'react';
 import { normTopic } from '../../api/lynx.js';
 import { loadRecent } from '../../lib/history.js';
 import { fnName } from '../../lib/dashboard.js';
-import { HEATMAP_DEFAULTS, centreOf, fmtAmount, level, metresOf, outline, parseGeometry, sumCells, zoneCells } from '../../lib/heatmap.js';
+import {
+  HEATMAP_DEFAULTS,
+  bucketFor,
+  bucketTotals,
+  centreOf,
+  dayProfile,
+  fmtAmount,
+  level,
+  localOffset,
+  metresOf,
+  outline,
+  parseGeometry,
+  parsePeriods,
+  profileMax,
+  profileWindow,
+  sumCells,
+  timeline,
+  windowAt,
+  windowCells,
+  windowMax,
+  windowsFor,
+  zoneCells,
+} from '../../lib/heatmap.js';
 import { findImage, imageUrl, installationFiles } from '../../lib/images.js';
 import { RangePicker, useTimeWindow } from './RangePicker.jsx';
 
 const MAX_PERIODS = 20000;
+const DAY_STEP = 900; // a typical day in 15-minute buckets
+const MODES = [
+  ['all', 'Hela perioden'],
+  ['time', 'Tidslinje'],
+  ['day', 'Dygnsprofil'],
+];
+const fmtSpan = (sec) => (sec < 3600 ? `${sec / 60} min` : sec < 86400 ? `${sec / 3600} h` : sec === 86400 ? '1 dygn' : `${sec / 86400} dygn`);
+const hhmm = (sec) => `${String(Math.floor(sec / 3600) % 24).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`;
+const fmtTs = (ts, withDay) =>
+  new Date(ts * 1000).toLocaleString('sv-SE', withDay ? { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
 const fmtM = (v) => v.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /**
@@ -35,6 +67,11 @@ export function HeatmapWidget({ w, ctx, iid }) {
   const [err, setErr] = useState('');
   const [hover, setHover] = useState(null); // cell index
   const [bg, setBg] = useState(null);
+  // over time: the whole window, a slider along it, or a typical day
+  const [mode, setMode] = useState('all');
+  const [winIdx, setWinIdx] = useState(2);
+  const [pos, setPos] = useState(null); // bucket under the slider; null = the latest / now
+  const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     if (!topic) return;
@@ -86,8 +123,56 @@ export function HeatmapWidget({ w, ctx, iid }) {
     });
   }, [geom, grid]);
 
+  const { from, to } = tw.win;
+  const span = to - from;
+  const periods = useMemo(() => (entries && mode !== 'all' ? parsePeriods(entries, from, to) : null), [entries, mode, from, to]);
+  const tl = useMemo(() => {
+    if (!periods) return null;
+    return mode === 'time' ? timeline(periods, from, to, bucketFor(span)) : dayProfile(periods, from, to, DAY_STEP, localOffset);
+  }, [periods, mode, from, to, span]);
+  const widths = mode === 'day' ? windowsFor(86400) : windowsFor(span);
+  const winSec = widths[Math.min(winIdx, widths.length - 1)];
+  const width = tl ? Math.max(1, Math.round(winSec / tl.step)) : 1;
+  const scaleMax = useMemo(() => (!tl ? 0 : mode === 'day' ? profileMax(tl, width) : windowMax(tl, width)), [tl, mode, width]);
+  const zoneSets = useMemo(() => zones.map((z) => z.cells), [zones]);
+  const curve = useMemo(() => (tl ? bucketTotals(tl, zoneSets) : null), [tl, zoneSets]);
+  // where the slider stands: by default now (the end of the window), or the time of day now in a typical day
+  const nowPos = tl ? (mode === 'day' ? Math.floor(((((Date.now() / 1000 + localOffset(Date.now() / 1000)) % 86400) + 86400) % 86400) / tl.step) : tl.count - 1) : 0;
+  const at0 = tl ? Math.min(tl.count - 1, Math.max(0, pos ?? nowPos)) : 0;
+  const win = tl ? (mode === 'day' ? profileWindow(tl, at0, width) : windowAt(tl, at0, width)) : null;
+  const now = useMemo(() => (tl && win ? windowCells(tl, win[0], win[1]) : null), [tl, win?.[0], win?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  // play: one bucket at a time, the whole window in about 20 s
+  useEffect(() => {
+    if (!playing || !tl) return;
+    const ms = Math.max(40, Math.min(250, 20000 / tl.count));
+    const t = setInterval(() => {
+      setPos((p) => {
+        const next = (p ?? nowPos) + 1;
+        if (next >= tl.count) {
+          if (mode === 'day') return 0;
+          setPlaying(false);
+          return tl.count - 1;
+        }
+        return next;
+      });
+    }, ms);
+    return () => clearInterval(t);
+  }, [playing, tl, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setPos(null);
+    setPlaying(false);
+  }, [mode, tw.key]);
+
   if (!topic) return <div className="muted small">Funktionen saknar topic_read.</div>;
   const [cols, rows] = grid || [0, 0];
+  const sliding = mode !== 'all' && !!now;
+  const shown = sliding ? now : sum?.sums;
+  const top = sliding ? scaleMax : sum?.max || 0;
+  const winText = !win
+    ? ''
+    : mode === 'day'
+      ? `kl. ${hhmm(win[0] * tl.step)}–${hhmm(win[1] * tl.step)}, snitt per dag (${Math.round(tl.days)} dygn)`
+      : `${fmtTs(tl.from + win[0] * tl.step, true)}–${fmtTs(Math.min(to, tl.from + win[1] * tl.step), false)}`;
   const at = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const c = Math.floor(((e.clientX - r.left) / r.width) * cols);
@@ -99,7 +184,9 @@ export function HeatmapWidget({ w, ctx, iid }) {
     const where = metresOf(i, cols, geom);
     const zone = zones.filter((z) => z.cells.has(i)).map((z) => z.name).filter(Boolean);
     const share = sum?.total ? ` (${Math.round((v / sum.total) * 100)} %)` : '';
-    return `${where ? `${fmtM(where[0])} m, ${fmtM(where[1])} m` : `ruta ${(i % cols) + 1}, ${Math.floor(i / cols) + 1}`}${zone.length ? ` · ${zone.join(', ')}` : ''}: ${fmtAmount(v, unit)}${share}`;
+    const place = `${where ? `${fmtM(where[0])} m, ${fmtM(where[1])} m` : `ruta ${(i % cols) + 1}, ${Math.floor(i / cols) + 1}`}${zone.length ? ` · ${zone.join(', ')}` : ''}`;
+    if (sliding) return `${place}: ${fmtAmount(now[i] || 0, unit)} här · ${fmtAmount(v, unit)} hela perioden`;
+    return `${place}: ${fmtAmount(v, unit)}${share}`;
   };
 
   return (
@@ -119,9 +206,9 @@ export function HeatmapWidget({ w, ctx, iid }) {
             <svg viewBox={`0 0 ${cols} ${rows}`} preserveAspectRatio="xMidYMid meet" className="hmap-svg" onMouseMove={at} onMouseLeave={() => setHover(null)} role="img" aria-label={`Värmekarta ${fnName(w.obj)}`}>
               <rect x="0" y="0" width={cols} height={rows} className="hmap-frame" />
               {bg && <image href={bg} x="0" y="0" width={cols} height={rows} preserveAspectRatio="none" opacity={Math.min(100, Math.max(0, Number(s.imageOpacity))) / 100} />}
-              {sum &&
-                Array.from(sum.sums, (v, i) =>
-                  v > 0 ? <rect key={i} x={i % cols} y={Math.floor(i / cols)} width="1" height="1" className="hmap-cell" fillOpacity={(0.12 + 0.88 * level(v, sum.max)).toFixed(3)} /> : null,
+              {shown &&
+                Array.from(shown, (v, i) =>
+                  v > 0 ? <rect key={i} x={i % cols} y={Math.floor(i / cols)} width="1" height="1" className="hmap-cell" fillOpacity={(0.12 + 0.88 * level(v, top)).toFixed(3)} /> : null,
                 )}
               <path d={Array.from({ length: cols - 1 }, (_, c) => `M${c + 1},0V${rows}`).join('') + Array.from({ length: rows - 1 }, (_, r) => `M0,${r + 1}H${cols}`).join('')} className="hmap-grid" vectorEffect="non-scaling-stroke" />
               {zones.map((z, k) => (
@@ -141,9 +228,83 @@ export function HeatmapWidget({ w, ctx, iid }) {
           <div className="hmap-legend small">
             <span className="muted">0</span>
             <span className="hmap-ramp" aria-hidden="true" />
-            <span className="muted">{fmtAmount(sum?.max || 0, unit)} per ruta</span>
-            <span className="hmap-total">{hover !== null ? info(hover) : `Totalt ${fmtAmount(sum?.total || 0, unit)}${geom?.cell ? ` · ruta ${fmtM(geom.cell)} × ${fmtM(geom.cell)} m` : ''}`}</span>
+            <span className="muted">
+              {fmtAmount(top, unit)} per ruta{sliding ? ` på ${fmtSpan(winSec)}` : ''}
+            </span>
+            <span className="hmap-total">
+              {hover !== null
+                ? info(hover)
+                : sliding
+                  ? `${winText}: ${fmtAmount(now.reduce((a, b) => a + b, 0), unit)}`
+                  : `Totalt ${fmtAmount(sum?.total || 0, unit)}${geom?.cell ? ` · ruta ${fmtM(geom.cell)} × ${fmtM(geom.cell)} m` : ''}`}
+            </span>
           </div>
+          <div className="hmap-time small">
+            <div className="seg" role="group" aria-label="Visa">
+              {MODES.map(([m, l]) => (
+                <button key={m} type="button" className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => setMode(m)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            {mode !== 'all' && (
+              <>
+                <select value={Math.min(winIdx, widths.length - 1)} onChange={(e) => setWinIdx(Number(e.target.value))} aria-label="Fönstrets längd">
+                  {widths.map((sec, k) => (
+                    <option key={sec} value={k}>
+                      {fmtSpan(sec)}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="btn hmap-play" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pausa' : 'Spela upp'}>
+                  {playing ? '❚❚' : '▶'}
+                </button>
+              </>
+            )}
+          </div>
+          {sliding && curve && (
+            <div className="hmap-scrub">
+              <svg viewBox={`0 0 ${tl.count} 100`} preserveAspectRatio="none" className="hmap-curve" aria-hidden="true">
+                <rect x={win[0] % tl.count} y="0" width={Math.min(width, tl.count)} height="100" className="hmap-band" />
+                {win[1] > tl.count && <rect x="0" y="0" width={win[1] - tl.count} height="100" className="hmap-band" />}
+                {(() => {
+                  const series = zones.length ? zones.map((z, k) => [curve.zones[k], z.color || 'var(--text)']) : [[curve.total, 'var(--tile-color)']];
+                  const m = Math.max(1e-9, ...series.flatMap(([a]) => Array.from(a)));
+                  return series.map(([a, c], k) => (
+                    <path key={k} d={Array.from(a, (v, b) => `${b ? 'L' : 'M'}${(b + 0.5).toFixed(1)},${(96 - (v / m) * 90).toFixed(1)}`).join('')} fill="none" stroke={c} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+                  ));
+                })()}
+              </svg>
+              <input
+                type="range"
+                min="0"
+                max={tl.count - 1}
+                value={at0}
+                onChange={(e) => {
+                  setPlaying(false);
+                  setPos(Number(e.target.value));
+                }}
+                aria-label={mode === 'day' ? 'Tid på dygnet' : 'Tid'}
+                aria-valuetext={winText}
+              />
+              <div className="hmap-ticks" aria-hidden="true">
+                {(mode === 'day' ? ['00', '06', '12', '18', '24'] : [fmtTs(tl.from, true), fmtTs(to, true)]).map((t, k, all) => (
+                  <span key={k} style={{ left: `${(k / (all.length - 1)) * 100}%` }}>
+                    {t}
+                  </span>
+                ))}
+              </div>
+              {zones.length > 0 && (
+                <div className="hmap-keys">
+                  {zones.map((z, k) => (
+                    <span key={k}>
+                      <span className="swatch-dot" style={{ background: z.color || 'var(--text)' }} /> {z.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {sum?.skipped > 0 && <div className="data-note">{sum.skipped} perioder med ett annat rutnät är inte med.</div>}
           {capped && <div className="data-note">Visar de senaste {MAX_PERIODS.toLocaleString('sv-SE')} perioderna.</div>}
         </>
