@@ -15,6 +15,7 @@ import {
   outline,
   parseGeometry,
   parseLive,
+  trailSegments,
   trailSeconds,
   parsePeriods,
   profileMax,
@@ -275,14 +276,10 @@ export function HeatmapWidget({ w, ctx, iid }) {
               )}
               {geom?.origin && <circle cx={geom.origin[0]} cy={geom.origin[1]} r={Math.max(0.25, Math.min(cols, rows) / 40)} className="hmap-origin" />}
               {liveOn &&
-                frames.map((f) => {
-                  const age = (nowMs - f.t) / trailMs;
-                  if (age >= 1) return null;
-                  const last = f === latest;
-                  return f.p.map(([x, y], k) => (
-                    <circle key={`${f.t}-${k}`} cx={x} cy={y} r={last ? 0.42 : 0.24 - age * 0.12} className={last ? 'hmap-live' : 'hmap-trail'} opacity={last ? 1 : (1 - age) * 0.6} vectorEffect="non-scaling-stroke" />
-                  ));
-                })}
+                trailSegments(frames, nowMs, trailMs).map((g, k) => (
+                  <line key={`s${k}`} x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} className="hmap-trail" opacity={(1 - g.age) * 0.75} vectorEffect="non-scaling-stroke" />
+                ))}
+              {liveOn && latest && latest.p.map(([x, y], k) => <circle key={`p${k}`} cx={x} cy={y} r={0.42} className="hmap-live" vectorEffect="non-scaling-stroke" />)}
               {hover !== null && <rect x={hover % cols} y={Math.floor(hover / cols)} width="1" height="1" className="hmap-hover" vectorEffect="non-scaling-stroke" />}
             </svg>
           </div>

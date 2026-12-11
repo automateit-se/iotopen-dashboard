@@ -309,3 +309,27 @@ export function zoneInk(hex, dark) {
   if (l === null) return '';
   return (dark ? l < 0.03 : l > 0.7) ? '' : hex;
 }
+
+/**
+ * The live trail as line segments: each position joined to the nearest one in the frame before (the same person,
+ * as far as one can tell), when it is at most `jump` cells away. Frames are { t (ms), p: [[x, y], …] }, oldest first;
+ * age 0 is now and 1 the end of the trail. An empty frame (nobody there) breaks the lines.
+ */
+export function trailSegments(frames, now, trailMs, jump = 3) {
+  const out = [];
+  for (let i = 1; i < frames.length; i++) {
+    const age = (now - frames[i].t) / trailMs;
+    if (age >= 1) continue;
+    const before = frames[i - 1].p;
+    for (const [x, y] of frames[i].p) {
+      let best = null;
+      let bd = jump * jump;
+      for (const [a, b] of before) {
+        const d = (a - x) ** 2 + (b - y) ** 2;
+        if (d <= bd) [best, bd] = [[a, b], d];
+      }
+      if (best) out.push({ x1: best[0], y1: best[1], x2: x, y2: y, age: Math.max(0, age) });
+    }
+  }
+  return out;
+}

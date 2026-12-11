@@ -164,3 +164,18 @@ test('live trail: the widget choice, else trail_s from the shape, else 15 s', as
   assert.equal(trailSeconds({ trail: 120 }, g({ trail_s: 60 })), 120);
   assert.equal(trailSeconds({ trail: 9999 }, null), 15);
 });
+
+test('live trail as lines: joined to the nearest earlier position, faded by age, broken by a jump or an empty frame', async () => {
+  const { trailSegments } = await import('../src/lib/heatmap.js');
+  const f = [
+    { t: 0, p: [[1, 1], [10, 10]] },
+    { t: 1000, p: [[2, 1], [10, 11]] },
+    { t: 2000, p: [[9, 9]] }, // 7 cells from [2,1]: not joined to it; 2 from [10,11]: joined
+    { t: 3000, p: [] },
+    { t: 4000, p: [[9, 8]] },
+  ];
+  const s = trailSegments(f, 4000, 4000);
+  assert.deepEqual(s.map((g) => [g.x1, g.y1, g.x2, g.y2]), [[1, 1, 2, 1], [10, 10, 10, 11], [10, 11, 9, 9]]);
+  assert.deepEqual(s.map((g) => g.age), [0.75, 0.75, 0.5]);
+  assert.equal(trailSegments(f, 9000, 4000).length, 0);
+});

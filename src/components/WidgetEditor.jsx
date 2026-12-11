@@ -681,7 +681,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
               </Field>
             )}
           </div>
-          <Field label="Spår i Live" help={`Hur länge en position ligger kvar som en bleknande prick. "Från sensorn" tar trail_s ur formens meddelande (metadata heatmap.trail_s på sensorns device), annars ${TRAIL_DEFAULT_S} s.`}>
+          <Field label="Spår i Live" help={`Hur länge spåret efter en person ligger kvar som en bleknande linje. "Från sensorn" tar trail_s ur formens meddelande (metadata heatmap.trail_s på sensorns device), annars ${TRAIL_DEFAULT_S} s.`}>
             <select value={hmTrail} onChange={(e) => setHmTrail(e.target.value)}>
               <option value="">Från sensorn</option>
               {TRAIL_CHOICES.map((v) => (
