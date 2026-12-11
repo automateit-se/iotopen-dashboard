@@ -13,7 +13,7 @@ const HEAT_SHAPE = {
   unit: 's',
   origin: [8, 0],
   zones: [
-    { name: 'Kök', color: '#9ca3af', rects: [[4, 0, 12, 6]] },
+    { name: 'Kök', color: '#ffffff', rects: [[4, 0, 12, 6]] }, // white, as the Shelly app's default
     { name: 'Köksö', color: '#f5c400', rects: [[5, 7, 9, 11]] },
     { name: 'Matbord', color: '#2563eb', rects: [[4, 11, 9, 16]] },
   ],

@@ -285,3 +285,22 @@ export function parseLive(msg, grid) {
   const [cols, rows] = grid || [Infinity, Infinity];
   return d.p.filter((q) => Array.isArray(q) && q.length >= 2 && q.every(Number.isFinite) && q[0] >= 0 && q[0] <= cols && q[1] >= 0 && q[1] <= rows).map((q) => [q[0], q[1]]);
 }
+
+/** Relative luminance (0-1) of a #rrggbb colour. */
+export function luminance(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex || ''));
+  if (!m) return null;
+  const lin = (c) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const [r, g, b] = m.slice(1).map((x) => lin(parseInt(x, 16)));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * A zone's colour to draw with, or '' for the text colour: a colour (e.g. white from the sensor's app) that would
+ * all but vanish on the page's background, very light on a light page or very dark on a dark one, is not used.
+ */
+export function zoneInk(hex, dark) {
+  const l = luminance(hex);
+  if (l === null) return '';
+  return (dark ? l < 0.03 : l > 0.7) ? '' : hex;
+}

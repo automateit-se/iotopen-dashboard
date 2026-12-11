@@ -25,7 +25,9 @@ import {
   windowMax,
   windowsFor,
   zoneCells,
+  zoneInk,
 } from '../../lib/heatmap.js';
+import { useDark } from './MultiChart.jsx';
 import { findImage, imageUrl, installationFiles } from '../../lib/images.js';
 import { RangePicker, useTimeWindow } from './RangePicker.jsx';
 
@@ -124,13 +126,15 @@ export function HeatmapWidget({ w, ctx, iid }) {
   const sum = useMemo(() => (entries ? sumCells(entries, tw.win.from, tw.win.to) : null), [entries, tw.win.from, tw.win.to]);
   const grid = sum?.grid || geom?.grid;
   const unit = geom?.unit ?? 's';
+  const dark = useDark();
   const zones = useMemo(() => {
     if (!geom || !grid || geom.grid[0] !== grid[0] || geom.grid[1] !== grid[1]) return [];
     return geom.zones.map((z) => {
       const cells = zoneCells(z, grid[0]);
-      return { ...z, cells, edges: outline(cells, grid[0]), centre: centreOf(cells, grid[0]) };
+      // the colour drawn with: '' (the text colour) where the zone's own would vanish, e.g. white on a light page
+      return { ...z, ink: zoneInk(z.color, dark), cells, edges: outline(cells, grid[0]), centre: centreOf(cells, grid[0]) };
     });
-  }, [geom, grid]);
+  }, [geom, grid, dark]);
 
   const liveTopic = geom?.live && geom.liveMode !== 'off' ? geom.live : '';
   useEffect(() => {
@@ -256,7 +260,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
                 )}
               <path d={Array.from({ length: cols - 1 }, (_, c) => `M${c + 1},0V${rows}`).join('') + Array.from({ length: rows - 1 }, (_, r) => `M0,${r + 1}H${cols}`).join('')} className="hmap-grid" vectorEffect="non-scaling-stroke" />
               {zones.map((z, k) => (
-                <path key={k} d={z.edges.map(([a, b, c, d]) => `M${a},${b}L${c},${d}`).join('')} className="hmap-zone" style={z.color ? { stroke: z.color } : undefined} vectorEffect="non-scaling-stroke" />
+                <path key={k} d={z.edges.map(([a, b, c, d]) => `M${a},${b}L${c},${d}`).join('')} className="hmap-zone" style={z.ink ? { stroke: z.ink } : undefined} vectorEffect="non-scaling-stroke" />
               ))}
               {zones.map((z, k) =>
                 z.name ? (
@@ -327,7 +331,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
                 <rect x={win[0] % tl.count} y="0" width={Math.min(width, tl.count)} height="100" className="hmap-band" />
                 {win[1] > tl.count && <rect x="0" y="0" width={win[1] - tl.count} height="100" className="hmap-band" />}
                 {(() => {
-                  const series = zones.length ? zones.map((z, k) => [curve.zones[k], z.color || 'var(--text)']) : [[curve.total, 'var(--tile-color)']];
+                  const series = zones.length ? zones.map((z, k) => [curve.zones[k], z.ink || 'var(--text)']) : [[curve.total, 'var(--tile-color)']];
                   const m = Math.max(1e-9, ...series.flatMap(([a]) => Array.from(a)));
                   return series.map(([a, c], k) => (
                     <path key={k} d={Array.from(a, (v, b) => `${b ? 'L' : 'M'}${(b + 0.5).toFixed(1)},${(96 - (v / m) * 90).toFixed(1)}`).join('')} fill="none" stroke={c} strokeWidth="2" vectorEffect="non-scaling-stroke" />
@@ -357,7 +361,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
                 <div className="hmap-keys">
                   {zones.map((z, k) => (
                     <span key={k}>
-                      <span className="swatch-dot" style={{ background: z.color || 'var(--text)' }} /> {z.name}
+                      <span className="swatch-dot" style={{ background: z.ink || 'var(--text)' }} /> {z.name}
                     </span>
                   ))}
                 </div>

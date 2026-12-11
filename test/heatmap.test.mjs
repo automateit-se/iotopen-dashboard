@@ -135,3 +135,20 @@ test('live: the topic and mode from the shape, positions from a message', async 
   assert.deepEqual(parseLive('{"v":1,"p":[]}', [16, 16]), []);
   assert.equal(parseLive('nope', [16, 16]), null);
 });
+
+test('zone colours that would vanish on the background give way to the text colour', async () => {
+  const { zoneInk, luminance } = await import('../src/lib/heatmap.js');
+  assert.equal(luminance('#ffffff'), 1);
+  assert.equal(luminance('#000000'), 0);
+  assert.equal(luminance('nope'), null);
+  // light page: white and near-white go, the sensor's yellow and blue stay
+  assert.equal(zoneInk('#ffffff', false), '');
+  assert.equal(zoneInk('#f4f4f5', false), '');
+  assert.equal(zoneInk('#ffc800', false), '#ffc800');
+  assert.equal(zoneInk('#0078ff', false), '#0078ff');
+  // dark page: white stays, black goes
+  assert.equal(zoneInk('#ffffff', true), '#ffffff');
+  assert.equal(zoneInk('#000000', true), '');
+  assert.equal(zoneInk('#0078ff', true), '#0078ff');
+  assert.equal(zoneInk('', false), '');
+});
