@@ -225,6 +225,8 @@ The dashboard also reads IoT Open's standard function metadata ([meta keys](http
 
   Above the slider, a small curve shows the use over the window or the day, a line per zone in its colour (else the total), with the slider's window marked; pointing at a cell shows its amount there and over the whole window. The periods are put in buckets of 5 min (a day), 15 min (a week) or 1 h (longer) with a running sum per cell, so any window is one subtraction while sliding.
 
+  **● Live** (when the shape has a `live` topic and its `live_mode` is not `off`): the sensor's positions in real time on top of the map, as dots with a trail that fades over 5 s, and *2 personer just nu* beside the button. The positions come on `<live>/positions`; IoT Open passes `live/…` on to the subscribers without keeping it (no log, no latest value: tested), so they are never stored. With `live_mode` `auto` (on request, the default) the widget asks for them on `<live>/want` when Live is turned on and every 30 s while it is, and the sensor sends them for a minute after each ask; with `on` the sensor sends them all the time. Live turns itself off after 10 minutes. A read-only share cannot ask (it cannot publish), so it sees positions only while someone else asks or with `on`.
+
   Layout file: `hours`, `shape` (function id), `image` (file name), `imageOpacity` (0-100).
 
   Both messages carry JSON in `msg` (version 1):
@@ -234,6 +236,8 @@ The dashboard also reads IoT Open's standard function metadata ([meta keys](http
   shape  {"v":1,"g":[16,16],"cell":0.5,"unit":"s","origin":[8,0],
           "zones":[{"name":"Köksö","color":"#f5c400","rects":[[5,7,9,11]]}]}
   ```
+
+  The shape may also carry `"live": "live/<path>"` and `"live_mode": "auto" | "on" | "off"`; the positions are then `{"v":1,"p":[[col,row],…]}` on `<live>/positions`, in grid units (fractions allowed, mirrored like the cells).
 
   `g` is columns × rows (at most 4096 cells); a cell's index is row × columns + column, row 0 at the top; only cells with a value are listed. `cell` is metres per cell, `unit` `s` (seconds, shown as time) or a unit for counts, `origin` the sensor's place in grid lines, and a rect covers columns c0 … c1-1 and rows r0 … r1-1. Messages on another grid than the newest (a reconfigured sensor) are left out, and the widget says how many. IoT Open keeps a `msg` of at least 4,000 characters, and a full 16 × 16 grid is about 2,500.
 - **Link button**: a button that opens another web page (http/https only) or another page of the dashboard. Created with *Add widget → New link button* (*Ny länkknapp*). It has no device or function behind it, so it is stored only in the layout file under `u:<n>` (`url` or `target_page`, `label`, `newTab`, `icon`, `color`).

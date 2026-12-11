@@ -922,3 +922,6 @@ textarea { resize: vertical; min-height: 80px; }
 .hmap-ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .hmap-ticks span:first-child { transform: none; }
 .hmap-ticks span:last-child { transform: translateX(-100%); }
+.hmap-live { fill: var(--text); stroke: var(--bg); stroke-width: 2; }
+.hmap-trail { fill: var(--text); }
+.hmap-livebtn.on { color: #dc2626; border-color: #dc2626; font-weight: 600; }

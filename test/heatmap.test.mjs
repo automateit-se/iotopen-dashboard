@@ -120,3 +120,18 @@ test('a typical day: by local time of day, averaged over the days, over midnight
   assert.deepEqual([...windowCells(t, a, b)], [0, 60]);
   assert.equal(profileMax(t, 1), 60);
 });
+
+test('live: the topic and mode from the shape, positions from a message', async () => {
+  const { parseGeometry, parseLive } = await import('../src/lib/heatmap.js');
+  const g = (extra) => parseGeometry(JSON.stringify({ v: 1, g: [16, 16], ...extra }));
+  assert.deepEqual([g({}).live, g({}).liveMode], ['', 'off']);
+  assert.deepEqual([g({ live: 'live/obj/a/b' }).live, g({ live: 'live/obj/a/b' }).liveMode], ['live/obj/a/b', 'auto']);
+  assert.equal(g({ live: 'live/obj/a/b', live_mode: 'on' }).liveMode, 'on');
+  assert.equal(g({ live: 'live/obj/a/b', live_mode: 'nope' }).liveMode, 'auto');
+  // only live/…, no wildcards or other prefixes
+  assert.equal(g({ live: 'obj/a/b' }).live, '');
+  assert.equal(g({ live: 'live/#' }).live, '');
+  assert.deepEqual(parseLive('{"v":1,"p":[[1.5,2.25],[20,1],[3,"x"],[0,0]]}', [16, 16]), [[1.5, 2.25], [0, 0]]);
+  assert.deepEqual(parseLive('{"v":1,"p":[]}', [16, 16]), []);
+  assert.equal(parseLive('nope', [16, 16]), null);
+});

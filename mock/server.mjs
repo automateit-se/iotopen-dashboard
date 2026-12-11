@@ -17,6 +17,9 @@ const HEAT_SHAPE = {
     { name: 'Köksö', color: '#f5c400', rects: [[5, 7, 9, 11]] },
     { name: 'Matbord', color: '#2563eb', rects: [[4, 11, 9, 16]] },
   ],
+  // positions in real time, on request: "<live>/want" asks for a minute of them on "<live>/positions"
+  live: 'live/obj/presence/1',
+  live_mode: 'auto',
 };
 
 const PORT = Number(process.env.PORT || 8787);
@@ -803,6 +806,27 @@ setInterval(() => {
   }
 }, 120000);
 
+// the kitchen's presence sensor streams positions for a while when asked: one person walking round the island,
+// another sitting at the table now and then (grid units, as the sensor's script sends them)
+let liveUntil = 0;
+let liveTimer = null;
+function livePresence(secs) {
+  liveUntil = now() + secs;
+  if (liveTimer) return;
+  liveTimer = setInterval(() => {
+    const t = now();
+    if (t > liveUntil) {
+      clearInterval(liveTimer);
+      liveTimer = null;
+      return;
+    }
+    const a = (t / 12) * Math.PI;
+    const p = [[+(7 + 2.6 * Math.cos(a)).toFixed(2), +(9 + 2.6 * Math.sin(a)).toFixed(2)]];
+    if (Math.floor(t / 20) % 2) p.push([+(6.4 + 0.2 * Math.sin(t)).toFixed(2), 13.6]);
+    mqttPublish('5001/live/obj/presence/1/positions', { value: p.length, timestamp: t, msg: JSON.stringify({ v: 1, p }) });
+  }, 1000);
+}
+
 function mqttBroadcast(e) {
   mqttPublish(`${e.client_id}/${e.topic}`, { value: e.value, timestamp: e.timestamp, msg: e.msg });
 }
@@ -876,6 +900,12 @@ function handleMqtt(c, type, body) {
     if (tokenInfo.get(c.key)?.permissions || !assignedTo(tokens.get(c.key), inst.id)) return console.log(`[mqtt publish] ${full} refused (no permission)`);
     let pl = {}; try { pl = JSON.parse(body.subarray(2 + tl).toString()); } catch { /* ignore */ }
     console.log(`[mqtt publish] ${full} ${JSON.stringify(pl)}`);
+    // like IoT Open: live/… reaches the subscribers and is kept nowhere (no log, no latest value)
+    if (mm[2].startsWith('live/')) {
+      mqttPublishText(full, body.subarray(2 + tl).toString());
+      if (mm[2] === 'live/obj/presence/1/want') livePresence(60);
+      return;
+    }
     // like IoT Open: the write is kept as the topic's latest value and reaches every subscriber (pending)
     const written = { client_id: inst.client_id, installation_id: inst.id, topic: mm[2], value: pl.value, msg: pl.msg || '', timestamp: Number(pl.timestamp) || now() };
     logs.push(written); setStatus(written); mqttBroadcast(written);
