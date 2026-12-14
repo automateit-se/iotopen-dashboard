@@ -134,6 +134,7 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
   const [hmImage, setHmImage] = useState(type === 'heatmap' ? base.image || '' : '');
   const [hmOpacity, setHmOpacity] = useState(base.imageOpacity ?? HEATMAP_DEFAULTS.imageOpacity);
   const [hmTrail, setHmTrail] = useState(base.trail ? String(base.trail) : '');
+  const [hmLive, setHmLive] = useState(base.liveColor || '');
   const [images, setImages] = useState(null);
   useEffect(() => {
     if (type !== 'heatmap' || images) return;
@@ -221,7 +222,9 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
       if (type === 'heatmap') {
         const op = Math.round(Number(hmOpacity));
         if (!(op >= 0 && op <= 100)) throw new Error('Bildens synlighet: 0-100 %.');
-        Object.assign(params, { hours: Number(hours), shape: shape ? Number(shape) : '', image: hmImage, imageOpacity: op, trail: hmTrail ? Number(hmTrail) : '' });
+        const lc = hmLive.trim();
+        if (lc && !safeColor(lc)) throw new Error(`"${lc}" är ingen giltig färg för Live.`);
+        Object.assign(params, { hours: Number(hours), shape: shape ? Number(shape) : '', image: hmImage, imageOpacity: op, trail: hmTrail ? Number(hmTrail) : '', liveColor: lc });
       }
       if (type === 'thermostat') {
         const rows = zoneRows.map((z, i) => ({ ...z, last: i === zoneRows.length - 1 }));
@@ -691,6 +694,9 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
               ))}
               {hmTrail && !TRAIL_CHOICES.includes(Number(hmTrail)) && <option value={hmTrail}>{hmTrail} s</option>}
             </select>
+          </Field>
+          <Field label="Färg i Live" help="Punkten och linjen efter den som rör sig. Standard = textfärgen, som syns mot rutnätet i både ljust och mörkt läge.">
+            <ColorPicker value={hmLive} onChange={setHmLive} />
           </Field>
         </>
       )}
