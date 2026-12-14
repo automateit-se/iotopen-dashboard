@@ -7,6 +7,7 @@ import { RangePicker, ZoomSurface, useTimeWindow, fmtAxis, fmtWhen } from './Ran
 import { statusOf, staleProps } from '../../lib/status.js';
 import { chartScale } from '../../lib/scale.js';
 import { bandPath, barRects, bucketAt, chartStyle, dotsPath, gapLinks, intervalText, linePath, midOf, runs, typicalStep } from '../../lib/buckets.js';
+import { useQuietReload } from './useQuiet.js';
 
 // the value an aggregated point holds, for the pointer's text
 const METHOD_WORD = { avg: 'medel', median: 'median', min: 'min', max: 'max', last: 'senast', sum: 'summa' };
@@ -60,10 +61,11 @@ export function MultiChartWidget({ w, ctx, iid, single = false }) {
   // own colour per line (layout "series") first, then the function's dashboard.color, then the series palette
   const colorOf = (f, i) => (single ? 'var(--tile-color)' : safeColor(w.layout.series?.[f.id]) || safeColor(f.meta?.[OBJ_META.color]) || palette[i % palette.length]);
 
+  const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {
     if (!topics.length) return;
     let alive = true;
-    setHist(null);
+    if (!quiet()) setHist(null);
     setErr('');
     const { from, to, live } = tw.win;
     // one function: IoT Open's min and max per interval too, drawn as a band behind the averages
@@ -87,7 +89,7 @@ export function MultiChartWidget({ w, ctx, iid, single = false }) {
       alive = false;
       off();
     };
-  }, [iid, topicKey, tw.key, w.layout.aggr, ctx.onLive, ctx.inst?.client_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iid, topicKey, tw.key, w.layout.aggr, ctx.onLive, ctx.inst?.client_id, ctx.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { from: t0, to: t1 } = tw.win;
   const span = t1 - t0;

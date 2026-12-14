@@ -8,6 +8,7 @@ import { MiniChart, axisLabel, periodText } from './Sparkline.jsx';
 import { actionText, textValue, dialValueAt, modeText, setpointSegments, stepSetpoint, thermostatFunctions, thermostatModes, zoneFor, zonesOf } from '../../lib/thermostat.js';
 import { Icon } from '../icons.jsx';
 import { PendingChip, usePending } from './Pending.jsx';
+import { useQuietReload } from './useQuiet.js';
 
 const SEND_DELAY = 800; // ms after the last − / + press, so a few presses give one command
 const PENDING_TIMEOUT = 8000; // back to the reported setpoint if the thermostat does not answer
@@ -112,10 +113,11 @@ function ThermoGraph({ t, ctx, iid, hours, tempColor, zones, current, target, re
   const [err, setErr] = useState('');
   const [now, setNow] = useState(() => Date.now() / 1000);
 
+  const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {
     if (!curTopic && !tgtTopic) return;
     let alive = true;
-    setData(null);
+    if (!quiet()) setData(null);
     setErr('');
     const to = Date.now() / 1000;
     const from = to - hours * 3600;
@@ -145,7 +147,7 @@ function ThermoGraph({ t, ctx, iid, hours, tempColor, zones, current, target, re
       off();
       clearInterval(tick);
     };
-  }, [iid, curTopic, tgtTopic, hours, ctx.onLive, ctx.inst?.client_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iid, curTopic, tgtTopic, hours, ctx.onLive, ctx.inst?.client_id, ctx.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const from = now - hours * 3600;
   const view = useMemo(() => {

@@ -4,6 +4,7 @@ import { formatValue } from '../../lib/format.js';
 import { unitOf } from '../../lib/dashboard.js';
 import { loadHistory } from '../../lib/history.js';
 import { niceAxis, sparkPaths, sparkStats, timeTicks } from '../../lib/sparkline.js';
+import { useQuietReload } from './useQuiet.js';
 
 /** A y axis label: the value as the function's format gives it, without the unit (the widget shows that). */
 export const axisLabel = (fn, v) => {
@@ -61,10 +62,11 @@ export function Sparkline({ fn, ctx, iid, hours = 24, stats = true, axes = false
   const [err, setErr] = useState('');
   const [now, setNow] = useState(() => Date.now() / 1000);
 
+  const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {
     if (!topic) return;
     let alive = true;
-    setData(null);
+    if (!quiet()) setData(null);
     setErr('');
     const to = Date.now() / 1000;
     const from = to - hours * 3600;
@@ -90,7 +92,7 @@ export function Sparkline({ fn, ctx, iid, hours = 24, stats = true, axes = false
       off();
       clearInterval(tick);
     };
-  }, [iid, topic, hours, ctx.onLive, ctx.inst?.client_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iid, topic, hours, ctx.onLive, ctx.inst?.client_id, ctx.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const from = now - hours * 3600;
   // the curve runs to now: the latest value holds until the next one

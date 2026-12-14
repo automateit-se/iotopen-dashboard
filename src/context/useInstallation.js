@@ -33,6 +33,8 @@ export function useInstallation(iid) {
   const [inst, setInst] = useState(null);
   // bumped when IoT Open says the installation's files changed (image widgets read the file list again)
   const [fileVersion, setFileVersion] = useState(0);
+  // bumped after a reconnect: widgets with history read it again, as messages may have been missed meanwhile
+  const [dataVersion, setDataVersion] = useState(0);
   const [raw, setRaw] = useState(null); // { devices, functions }
   const [layout, setLayout] = useState({ version: 2, widgets: {} });
   // { loaded, readError, saving, saveError } of the layout file (see lib/layoutStore.js)
@@ -309,7 +311,10 @@ export function useInstallation(iid) {
   const liveRef = useRef(liveState);
   useEffect(() => {
     // (re)connected: anything that changed while offline – values, structure, meta, layout – is read once
-    if (liveState === 'live' && liveRef.current !== 'live' && rawRef.current) reloadAll();
+    if (liveState === 'live' && liveRef.current !== 'live' && rawRef.current) {
+      reloadAll();
+      setDataVersion((n) => n + 1);
+    }
     // local mode: the app's own status (session, IoT Open) when the connection to it changes
     if (config.local && liveState !== liveRef.current) refreshLocalStatus();
     liveRef.current = liveState;
@@ -459,5 +464,5 @@ export function useInstallation(iid) {
     }
   }, [hasSchedule, reloadSchedules]);
 
-  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, schedules, schedulesError, reloadSchedules, askGatewayTime, onLive, watchTopic, publish, notSent, edge, mqtt, reload: load, fileVersion };
+  return { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, widgets, logo, reloadLogo, error, loading, liveState, tick, valueOf, valueOfTopic, pendingOf, schedules, schedulesError, reloadSchedules, askGatewayTime, onLive, watchTopic, publish, notSent, edge, mqtt, reload: load, fileVersion, dataVersion };
 }

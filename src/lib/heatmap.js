@@ -13,7 +13,7 @@
 //            on "<live>/positions" as {"v":1,"p":[[col,row],…]} (grid units, fractions allowed), sent on request
 //            ("auto": a message on "<live>/want" asks for a minute), always ("on") or never ("off").
 
-export const HEATMAP_DEFAULTS = { hours: 24, shape: '', image: '', imageOpacity: 60, trail: '' };
+export const HEATMAP_DEFAULTS = { hours: 24, shape: '', image: '', imageOpacity: 60, trail: '', liveColor: '' };
 /** How long the live positions stay as fading dots: the widget's choice, else the shape's "trail_s", else 15 s. */
 export const TRAIL_DEFAULT_S = 15;
 export const TRAIL_MAX_S = 600;

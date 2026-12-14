@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { normTopic } from '../../api/lynx.js';
 import { loadRecent } from '../../lib/history.js';
-import { fnName } from '../../lib/dashboard.js';
+import { fnName, safeColor } from '../../lib/dashboard.js';
 import {
   HEATMAP_DEFAULTS,
   bucketFor,
@@ -32,6 +32,7 @@ import {
 import { useDark } from './MultiChart.jsx';
 import { findImage, imageUrl, installationFiles } from '../../lib/images.js';
 import { RangePicker, useTimeWindow } from './RangePicker.jsx';
+import { useQuietReload } from './useQuiet.js';
 
 const MAX_PERIODS = 20000;
 const LIVE_ASK_MS = 30000; // "auto": asked again while live is on (the sensor answers for a minute)
@@ -85,10 +86,11 @@ export function HeatmapWidget({ w, ctx, iid }) {
   const [liveSince, setLiveSince] = useState(0);
   const [, setClock] = useState(0);
 
+  const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {
     if (!topic) return;
     let alive = true;
-    setEntries(null);
+    if (!quiet()) setEntries(null);
     setErr('');
     const { from, to } = tw.win;
     loadRecent(iid, ctx.inst?.client_id, [topic], from, to, MAX_PERIODS)
@@ -107,7 +109,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
       alive = false;
       off();
     };
-  }, [iid, topic, tw.key, ctx.onLive, ctx.inst?.client_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iid, topic, tw.key, ctx.onLive, ctx.inst?.client_id, ctx.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a floor plan or photo under the grid (one of the installation's images)
   useEffect(() => {
@@ -141,6 +143,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
   // how long a position stays as a fading dot (the widget's choice, else the sensor's "trail_s")
   const trailMs = trailSeconds(w.layout, geom) * 1000;
   const trailRef = useRef(trailMs);
+  const liveInk = safeColor(s.liveColor); // '' = the text colour (CSS)
   trailRef.current = trailMs;
   useEffect(() => {
     if (!liveOn || !liveTopic || !ctx.watchTopic) return;
@@ -277,9 +280,9 @@ export function HeatmapWidget({ w, ctx, iid }) {
               {geom?.origin && <circle cx={geom.origin[0]} cy={geom.origin[1]} r={Math.max(0.25, Math.min(cols, rows) / 40)} className="hmap-origin" />}
               {liveOn &&
                 trailSegments(frames, nowMs, trailMs).map((g, k) => (
-                  <line key={`s${k}`} x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} className="hmap-trail" opacity={(1 - g.age) * 0.75} vectorEffect="non-scaling-stroke" />
+                  <line key={`s${k}`} x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} className="hmap-trail" style={liveInk ? { stroke: liveInk } : undefined} opacity={(1 - g.age) * 0.75} vectorEffect="non-scaling-stroke" />
                 ))}
-              {liveOn && latest && latest.p.map(([x, y], k) => <circle key={`p${k}`} cx={x} cy={y} r={0.42} className="hmap-live" vectorEffect="non-scaling-stroke" />)}
+              {liveOn && latest && latest.p.map(([x, y], k) => <circle key={`p${k}`} cx={x} cy={y} r={0.42} className="hmap-live" style={liveInk ? { fill: liveInk } : undefined} vectorEffect="non-scaling-stroke" />)}
               {hover !== null && <rect x={hover % cols} y={Math.floor(hover / cols)} width="1" height="1" className="hmap-hover" vectorEffect="non-scaling-stroke" />}
             </svg>
           </div>

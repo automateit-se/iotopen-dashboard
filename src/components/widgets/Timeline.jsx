@@ -4,6 +4,7 @@ import { loadHistory } from '../../lib/history.js';
 import { fnName, stateText, stateKind, safeColor } from '../../lib/dashboard.js';
 import { RangePicker, ZoomSurface, useTimeWindow, fmtAxis, fmtWhen } from './RangePicker.jsx';
 import { staleOf } from '../../lib/status.js';
+import { useQuietReload } from './useQuiet.js';
 
 const fmtDur = (s) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 3 * 86400 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} d`);
 
@@ -34,11 +35,12 @@ export function TimelineWidget({ w, ctx, iid }) {
   const [err, setErr] = useState('');
   const [hover, setHover] = useState(null);
 
+  const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {
     if (!topics.length) return;
     let alive = true;
     setErr('');
-    setHist(null);
+    if (!quiet()) setHist(null);
     const { from, to, live } = tw.win;
     loadHistory(iid, ctx.inst?.client_id, topics, from, to, { mode: 'discrete' })
       .then((h) => alive && setHist(h))
@@ -57,7 +59,7 @@ export function TimelineWidget({ w, ctx, iid }) {
       alive = false;
       off();
     };
-  }, [iid, topicKey, tw.key, ctx.onLive, ctx.inst?.client_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iid, topicKey, tw.key, ctx.onLive, ctx.inst?.client_id, ctx.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { from, to, live } = tw.win;
   const span = to - from;
