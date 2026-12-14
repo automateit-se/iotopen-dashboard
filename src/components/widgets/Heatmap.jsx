@@ -32,6 +32,7 @@ import {
 import { useDark } from './MultiChart.jsx';
 import { findImage, imageUrl, installationFiles } from '../../lib/images.js';
 import { RangePicker, useTimeWindow } from './RangePicker.jsx';
+import { useQuietReload } from './useQuiet.js';
 
 const MAX_PERIODS = 20000;
 const LIVE_ASK_MS = 30000; // "auto": asked again while live is on (the sensor answers for a minute)
@@ -85,10 +86,11 @@ export function HeatmapWidget({ w, ctx, iid }) {
   const [liveSince, setLiveSince] = useState(0);
   const [, setClock] = useState(0);
 
+  const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {
     if (!topic) return;
     let alive = true;
-    setEntries(null);
+    if (!quiet()) setEntries(null);
     setErr('');
     const { from, to } = tw.win;
     loadRecent(iid, ctx.inst?.client_id, [topic], from, to, MAX_PERIODS)
@@ -107,7 +109,7 @@ export function HeatmapWidget({ w, ctx, iid }) {
       alive = false;
       off();
     };
-  }, [iid, topic, tw.key, ctx.onLive, ctx.inst?.client_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iid, topic, tw.key, ctx.onLive, ctx.inst?.client_id, ctx.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // a floor plan or photo under the grid (one of the installation's images)
   useEffect(() => {

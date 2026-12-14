@@ -6,6 +6,7 @@ import { devName, fnName, safeColor, SERIES_COLORS, SERIES_COLORS_DARK } from '.
 import { geoRole, pairPositions, geohashPositions, project, unproject, fitZoom, centreOf, TILE } from '../../lib/geo.js';
 import { useDark } from './MultiChart.jsx';
 import { fmtWhen, RangePicker, useTimeWindow } from './RangePicker.jsx';
+import { useQuietReload } from './useQuiet.js';
 
 export const TRACKER_DEFAULTS = { hours: 24, points: 200, pair: 5, fade: true };
 const MAX_ZOOM = 18;
@@ -55,10 +56,11 @@ export function TrackerWidget({ w, ctx, iid }) {
   const dark = useDark();
   const palette = dark ? SERIES_COLORS_DARK : SERIES_COLORS;
 
+  const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {
     if (!topics.length) return;
     let alive = true;
-    setSeries(null);
+    if (!quiet()) setSeries(null);
     setErr('');
     const now = Date.now() / 1000;
     // per track, so a busy tracker does not crowd out a quiet one; a position is up to two values (lat + lon),
@@ -92,7 +94,7 @@ export function TrackerWidget({ w, ctx, iid }) {
       alive = false;
       off();
     };
-  }, [iid, topicKey, hours, maxPoints, ctx.onLive, ctx.inst?.client_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [iid, topicKey, hours, maxPoints, ctx.onLive, ctx.inst?.client_id, ctx.dataVersion]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const drawn = useMemo(() => {
     if (!series) return [];

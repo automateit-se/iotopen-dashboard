@@ -24,6 +24,8 @@ const remLen = (n) => {
  *   state: 'connecting' | 'live' | 'offline' | 'failed'
  * returns { setSubscriptions(topics[]), publish(topic, payload) -> boolean, close() }
  */
+const CHECK_MS = 5000; // how long a check waits for the broker's answer
+
 export function createMqtt({ url, token, onMessage, onState, keepAlive = 60 }) {
   let ws = null;
   let closed = false;
@@ -35,6 +37,8 @@ export function createMqtt({ url, token, onMessage, onState, keepAlive = 60 }) {
   let buffer = new Uint8Array(0);
   let failures = 0;
   let connected = false;
+  let lastRx = 0; // when anything last came from the broker (ms)
+  let checkTimer = null;
 
   const send = (bytes) => ws && ws.readyState === 1 && (ws.send(new Uint8Array(bytes)), true);
 
@@ -132,22 +136,66 @@ export function createMqtt({ url, token, onMessage, onState, keepAlive = 60 }) {
       const vh = [...str('MQTT'), 4, 0xc2, keepAlive >> 8, keepAlive & 255];
       const pl = [...str('dash-' + Math.random().toString(36).slice(2, 10)), ...str(token), ...str(token)];
       send([0x10, ...remLen(vh.length + pl.length), ...vh, ...pl]);
+      lastRx = Date.now();
       clearInterval(pingTimer);
-      pingTimer = setInterval(() => send([0xc0, 0]), (keepAlive * 1000) / 2);
+      // a ping every half keep-alive; nothing back for a whole keep-alive (not even the answer to a ping) means the
+      // connection is gone without the socket noticing (sleep, a new network): connect again
+      pingTimer = setInterval(() => {
+        if (Date.now() - lastRx > keepAlive * 1000) return drop();
+        send([0xc0, 0]);
+      }, (keepAlive * 1000) / 2);
     };
-    ws.onmessage = (ev) => onData(new Uint8Array(ev.data));
-    ws.onclose = () => {
-      clearInterval(pingTimer);
-      connected = false;
-      subscribed = new Set();
-      if (!closed) {
-        failures++;
-        onState?.(failures >= 3 ? 'offline' : 'connecting');
-        scheduleReconnect();
-      }
+    ws.onmessage = (ev) => {
+      lastRx = Date.now();
+      onData(new Uint8Array(ev.data));
     };
+    ws.onclose = lost;
     ws.onerror = () => {};
   };
+
+  function lost() {
+    clearInterval(pingTimer);
+    clearTimeout(checkTimer);
+    connected = false;
+    subscribed = new Set();
+    if (!closed) {
+      failures++;
+      onState?.(failures >= 3 ? 'offline' : 'connecting');
+      scheduleReconnect();
+    }
+  }
+
+  /** Gives up the current socket at once (a dead one can take minutes to report its close) and connects again. */
+  function drop() {
+    const old = ws;
+    if (!old) return;
+    ws = null;
+    old.onopen = old.onmessage = old.onclose = null;
+    try {
+      old.close();
+    } catch {
+      /* ignore */
+    }
+    retry = 0;
+    lost();
+  }
+
+  /** After a sleep or a change of network: is the connection still there? A ping, and a new one without an answer. */
+  const check = () => {
+    if (closed || !connected || checkTimer) return;
+    const asked = Date.now();
+    send([0xc0, 0]);
+    checkTimer = setTimeout(() => {
+      checkTimer = null;
+      if (lastRx < asked) drop();
+    }, CHECK_MS);
+  };
+  const onVisible = () => typeof document !== 'undefined' && document.visibilityState === 'visible' && check();
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('online', check);
+    window.addEventListener('focus', check);
+    document.addEventListener?.('visibilitychange', onVisible);
+  }
 
   const scheduleReconnect = () => {
     if (closed) return;
@@ -169,9 +217,17 @@ export function createMqtt({ url, token, onMessage, onState, keepAlive = 60 }) {
       const body = [...str(topic), ...enc.encode(typeof payload === 'string' ? payload : JSON.stringify(payload))];
       return !!send([0x30, ...remLen(body.length), ...body]);
     },
+    /** Pings now and reconnects if no answer comes: for when the page comes back from the background. */
+    check,
     close() {
       closed = true;
       clearInterval(pingTimer);
+      clearTimeout(checkTimer);
+      if (typeof window !== 'undefined' && window.removeEventListener) {
+        window.removeEventListener('online', check);
+        window.removeEventListener('focus', check);
+        document.removeEventListener?.('visibilitychange', onVisible);
+      }
       try {
         ws && ws.close();
       } catch {
