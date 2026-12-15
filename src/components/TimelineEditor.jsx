@@ -6,7 +6,7 @@ import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
 import { AGGR_METHODS } from '../lib/history.js';
 import { CHART_STYLES, chartStyle } from '../lib/buckets.js';
 import { isGeo, geoRole } from '../lib/geo.js';
-import { TrackerPicker, geoDevices, trackProblem } from './TrackerPicker.jsx';
+import { TrackerPicker, geoDevices, pinKey, trackProblem } from './TrackerPicker.jsx';
 import { FunctionLimits } from './LimitsEditor.jsx';
 import { parseLimits } from '../lib/status.js';
 import { changedLimits } from '../lib/limitsForm.js';
@@ -69,7 +69,14 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, initial
   const [showAll, setShowAll] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
   const [q, setQ] = useState('');
-  const [selected, setSelected] = useState(() => new Set(raw.functions.filter((f) => oldName && f.meta?.[g.metaKey] === oldName).map((f) => f.id)));
+  const [selected, setSelected] = useState(
+    () =>
+      new Set([
+        ...raw.functions.filter((f) => oldName && f.meta?.[g.metaKey] === oldName).map((f) => f.id),
+        // a map's pins (devices with a fixed position) are "d<id>"
+        ...(group === 'tracker' ? raw.devices.filter((d) => oldName && d.meta?.[g.metaKey] === oldName).map((d) => pinKey(d.id)) : []),
+      ]),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -114,7 +121,7 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, initial
     try {
       const bad = [color, ...Object.values(series)].find((c) => c && !safeColor(c));
       if (bad) throw new Error(`"${bad}" är ingen giltig CSS-färg.`);
-      const own = Object.fromEntries(Object.entries(series).filter(([id, c]) => c && selected.has(Number(id))));
+      const own = Object.fromEntries(Object.entries(series).filter(([id, c]) => c && (selected.has(Number(id)) || selected.has(id))));
       const changed = changedLimits(raw.functions.filter((f) => selected.has(f.id)), limitEdits);
       for (const [f, src] of changed) if (parseLimits(src).error) throw new Error(`Gränsvärden för ${fnName(f)}: ${parseLimits(src).error}`);
       for (const [f, src] of changed) await writeObjectMeta(iid, 'function', f, { 'dashboard.limits': src });
@@ -151,7 +158,7 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, initial
             Avbryt
           </button>
           <button type="button" className="btn primary" onClick={save} disabled={busy}>
-            {busy ? 'Sparar…' : `Spara (${group === 'tracker' ? geoDevices(raw, { showHidden: true, selected }).filter((d) => [...d.gh, ...d.lat, ...d.lon].some((f) => selected.has(f.id))).length : selected.size})`}
+            {busy ? 'Sparar…' : `Spara (${group === 'tracker' ? geoDevices(raw, { showHidden: true, selected }).filter((d) => [...d.gh, ...d.lat, ...d.lon].some((f) => selected.has(f.id)) || selected.has(pinKey(d.id))).length : selected.size})`}
           </button>
         </>
       }

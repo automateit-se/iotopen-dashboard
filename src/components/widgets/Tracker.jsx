@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { normTopic } from '../../api/lynx.js';
 import { config } from '../../api/config.js';
 import { loadRecent } from '../../lib/history.js';
-import { devName, fnName, safeColor, SERIES_COLORS, SERIES_COLORS_DARK } from '../../lib/dashboard.js';
-import { geoRole, pairPositions, geohashPositions, project, unproject, fitZoom, centreOf, TILE } from '../../lib/geo.js';
+import { safeColor, SERIES_COLORS, SERIES_COLORS_DARK } from '../../lib/dashboard.js';
+import { deviceRows, tracksOf } from '../../lib/tracker.js';
+import { pairPositions, geohashPositions, project, unproject, fitZoom, centreOf, TILE } from '../../lib/geo.js';
 import { useDark } from './MultiChart.jsx';
 import { fmtWhen, RangePicker, useTimeWindow } from './RangePicker.jsx';
 import { useQuietReload } from './useQuiet.js';
@@ -11,30 +11,9 @@ import { useQuietReload } from './useQuiet.js';
 export const TRACKER_DEFAULTS = { hours: 24, points: 200, pair: 5, fade: true };
 const MAX_ZOOM = 18;
 
-/**
- * Tracks of a tracker widget: its functions grouped per device. A track has a latitude + longitude pair or a
- * geohash function (by function type).
- */
-export function tracksOf(fns, raw) {
-  const byDev = new Map();
-  for (const f of fns) {
-    const role = geoRole(f);
-    if (!role) continue;
-    const key = f.meta?.device_id ? `d${f.meta.device_id}` : `f${f.id}`;
-    if (!byDev.has(key)) byDev.set(key, { key, fns: [] });
-    byDev.get(key).fns.push({ f, role, topic: normTopic(f.meta?.topic_read) });
-  }
-  return [...byDev.values()].map((t) => {
-    const dev = raw?.devices?.find((d) => `d${d.id}` === t.key);
-    const lat = t.fns.find((x) => x.role === 'lat');
-    const lon = t.fns.find((x) => x.role === 'lon');
-    const gh = t.fns.find((x) => x.role === 'geohash');
-    return { key: t.key, name: dev ? devName(dev) : fnName(t.fns[0].f), lat, lon, gh, ok: !!(gh || (lat && lon)), topics: t.fns.map((x) => x.topic).filter(Boolean) };
-  });
-}
-
 /** Positions of one track from its raw series. */
 function positionsOf(track, series, pair) {
+  if (track.pin) return [{ ts: null, ...track.pin }];
   if (track.gh) return geohashPositions(series.get(track.gh.topic) || []);
   if (track.lat && track.lon) return pairPositions(series.get(track.lat.topic) || [], series.get(track.lon.topic) || [], pair);
   return [];
@@ -48,7 +27,7 @@ export function TrackerWidget({ w, ctx, iid }) {
   const hours = tw.hours;
   const maxPoints = Math.max(1, Number(s.points) || 200);
   const pair = Math.max(0, Number(s.pair) || 0);
-  const tracks = useMemo(() => tracksOf(w.functions, ctx.raw), [w.functions, ctx.raw]);
+  const tracks = useMemo(() => tracksOf(w.functions, ctx.raw, w.devices || []), [w.functions, w.devices, ctx.raw]);
   const topics = useMemo(() => [...new Set(tracks.flatMap((t) => t.topics))], [tracks]);
   const topicKey = topics.join('|');
   const [series, setSeries] = useState(null); // Map topic -> [{ts, value}]
@@ -58,7 +37,8 @@ export function TrackerWidget({ w, ctx, iid }) {
 
   const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {
-    if (!topics.length) return;
+    // only pins: nothing to read
+    if (!topics.length) return setSeries(new Map());
     let alive = true;
     if (!quiet()) setSeries(null);
     setErr('');
@@ -104,9 +84,9 @@ export function TrackerWidget({ w, ctx, iid }) {
       .map((t, i) => {
         const all = positionsOf(t, series, pair);
         // the window and the number of positions both limit the trail; the newest position is always kept
-        const inWin = all.filter((p) => p.ts >= cut);
+        const inWin = t.pin ? all : all.filter((p) => p.ts >= cut);
         const pts = (inWin.length ? inWin : all.slice(-1)).slice(-maxPoints);
-        return { ...t, color: safeColor(w.layout.series?.[(t.gh || t.lat || t.lon).f.id]) || palette[i % palette.length], points: pts };
+        return { ...t, color: safeColor(w.layout.series?.[t.pin ? t.key : (t.gh || t.lat || t.lon).f.id]) || palette[i % palette.length], points: pts };
       })
       .filter((t) => t.points.length);
   }, [series, tracks, pair, hours, maxPoints, palette, w.layout.series]);
@@ -117,7 +97,7 @@ export function TrackerWidget({ w, ctx, iid }) {
     </div>
   );
   if (!tracks.some((t) => t.ok))
-    return <div className="muted small">Kartan behöver per enhet en funktion av typen latitude + longitude, eller en geohash.</div>;
+    return <div className="muted small">Kartan behöver per enhet en funktion av typen latitude + longitude, en geohash, eller latitude och longitude i enhetens metadata.</div>;
   const note = (text) => (
     <div className="tracker">
       {top}
@@ -128,11 +108,15 @@ export function TrackerWidget({ w, ctx, iid }) {
   if (!series) return note('Läser positioner…');
   if (!drawn.length) return note('Inga positioner ännu.');
 
-  const newest = Math.max(...drawn.map((t) => t.points[t.points.length - 1].ts));
+  const moving = drawn.filter((t) => !t.pin);
+  const newest = moving.length ? Math.max(...moving.map((t) => t.points[t.points.length - 1].ts)) : 0;
+  const count = moving.reduce((n, t) => n + t.points.length, 0);
+  const pins = drawn.length - moving.length;
+  const info = (t) => ({ rows: deviceRows(t.devId, ctx.raw, ctx.valueOf) });
   return (
     <div className="tracker">
       {top}
-      <MapView tracks={drawn} fade={s.fade !== false} />
+      <MapView tracks={drawn} fade={s.fade !== false} info={info} />
       <div className="tracker-legend small">
         {drawn.length > 1 &&
           drawn.map((t) => (
@@ -141,7 +125,7 @@ export function TrackerWidget({ w, ctx, iid }) {
             </span>
           ))}
         <span className="muted grow tracker-last">
-          Senast {fmtWhen(newest, Date.now() / 1000 - newest + 1)} · {drawn.reduce((n, t) => n + t.points.length, 0)} positioner
+          {[newest ? `Senast ${fmtWhen(newest, Date.now() / 1000 - newest + 1)}` : '', count ? `${count} positioner` : '', pins ? `${pins} ${pins === 1 ? 'fast plats' : 'fasta platser'}` : ''].filter(Boolean).join(' · ')}
         </span>
       </div>
     </div>
@@ -167,7 +151,7 @@ const tileUrl = (z, x, y) => String(config.mapTiles || '').replace('{z}', z).rep
  * A small slippy map: map tiles (config.mapTiles) with the tracks on top as SVG. Fits all positions until
  * the viewer drags or zooms; "Visa allt" goes back to that.
  */
-function MapView({ tracks, fade }) {
+function MapView({ tracks, fade, info }) {
   const box = useRef(null);
   const [sizeRef, { width, height }] = useSize();
   const mapRef = useCallback(
@@ -179,6 +163,8 @@ function MapView({ tracks, fade }) {
   );
   const [view, setView] = useState(null); // { z, cx, cy } in world pixels; null = fit all positions
   const drag = useRef(null);
+  // the card over a marker: shown while the mouse is over it, or kept open by a click / tap until one elsewhere
+  const [hover, setHover] = useState(null); // { key, kept }
   const all = tracks.flatMap((t) => t.points);
 
   const auto = useMemo(() => {
@@ -218,7 +204,10 @@ function MapView({ tracks, fade }) {
       ref={mapRef}
       className="map"
       onPointerDown={(e) => {
-        if (!v || e.target.closest('button')) return;
+        if (!v || e.target.closest('button') || e.target.closest('.map-card')) return;
+        const mark = e.target.closest('.map-mark');
+        if (mark) return setHover((h) => (h?.kept && h.key === mark.dataset.key ? null : { key: mark.dataset.key, kept: true }));
+        setHover(null);
         drag.current = { x: e.clientX, y: e.clientY, v };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
@@ -252,14 +241,67 @@ function MapView({ tracks, fade }) {
                   <line key={i} x1={pts[i][0]} y1={pts[i][1]} x2={p[0]} y2={p[1]} stroke={t.color} strokeWidth="3" strokeLinecap={fade ? 'butt' : 'round'} opacity={fade ? 0.12 + 0.88 * ((i + 1) / (n - 1)) : 0.9} />
                 ))}
                 {n > 1 && <circle cx={pts[0][0]} cy={pts[0][1]} r="3" fill={t.color} opacity={fade ? 0.3 : 0.9} />}
-                <circle cx={pts[n - 1][0]} cy={pts[n - 1][1]} r="7" fill={t.color} stroke="#fff" strokeWidth="2.5">
-                  <title>{`${t.name}: ${fmtWhen(t.points[n - 1].ts, 3600)} (${t.points[n - 1].lat.toFixed(5)}, ${t.points[n - 1].lon.toFixed(5)})`}</title>
-                </circle>
+                <g
+                  className="map-mark"
+                  data-key={t.key}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${t.name}, visa mer`}
+                  onPointerEnter={(e) => e.pointerType === 'mouse' && setHover((h) => (h?.kept ? h : { key: t.key }))}
+                  onPointerLeave={(e) => e.pointerType === 'mouse' && setHover((h) => (h?.kept ? h : null))}
+                  onFocus={() => setHover({ key: t.key, kept: true })}
+                  onBlur={() => setHover((h) => (h?.key === t.key ? null : h))}
+                >
+                  {t.pin ? (
+                    <>
+                      {/* a pin: its tip on the position */}
+                      <path d={`M${pts[0][0]},${pts[0][1]} c-2,-6 -9,-9 -9,-16 a9,9 0 1 1 18,0 c0,7 -7,10 -9,16 z`} fill={t.color} stroke="#fff" strokeWidth="2" />
+                      <circle cx={pts[0][0]} cy={pts[0][1] - 16} r="3.5" fill="#fff" />
+                    </>
+                  ) : (
+                    <circle cx={pts[n - 1][0]} cy={pts[n - 1][1]} r="7" fill={t.color} stroke="#fff" strokeWidth="2.5" />
+                  )}
+                  {/* a larger target for the pointer than the marker itself */}
+                  <circle cx={pts[n - 1][0]} cy={pts[n - 1][1] - (t.pin ? 12 : 0)} r="14" fill="transparent" />
+                </g>
               </g>
             );
           })}
         </svg>
       )}
+      {v && hover && (() => {
+        const t = tracks.find((x) => x.key === hover.key);
+        if (!t) return null;
+        const p = t.points[t.points.length - 1];
+        const [x, y] = xy(p);
+        const rows = info?.(t)?.rows || [];
+        const cardW = Math.min(240, width - 12);
+        const left = Math.max(6, Math.min(width - cardW - 6, x - cardW / 2));
+        // above the marker when there is room, else below it
+        const above = y > height / 2;
+        const tip = t.pin ? 34 : 14;
+        return (
+          <div className="map-card small" style={{ left, width: cardW, ...(above ? { bottom: height - y + tip } : { top: y + 14 }) }} role="dialog" aria-label={t.name}>
+            <div className="row gap map-card-head">
+              <span className="swatch-dot" style={{ background: t.color }} />
+              <strong className="grow">{t.name}</strong>
+            </div>
+            <div className="muted">
+              {t.pin ? 'Fast position' : fmtWhen(p.ts, Date.now() / 1000 - p.ts + 1)} · {p.lat.toFixed(5)}, {p.lon.toFixed(5)}
+            </div>
+            {rows.length > 0 && (
+              <dl className="map-card-rows">
+                {rows.map((r) => (
+                  <div key={r.id}>
+                    <dt>{r.name}</dt>
+                    <dd>{r.text}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </div>
+        );
+      })()}
       <div className="map-ctl">
         <button type="button" onClick={() => zoomBy(1)} aria-label="Zooma in">
           +

@@ -344,8 +344,19 @@ export function buildWidgets(raw, layout) {
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push(f);
     }
+    // a map also takes devices: their fixed position from metadata (latitude / longitude), as a pin
+    const devGroups = new Map();
+    if (kind === 'tracker')
+      for (const d of raw.devices) {
+        const name = String(d.meta?.[g.metaKey] || '').trim();
+        if (!name) continue;
+        if (!devGroups.has(name)) devGroups.set(name, []);
+        devGroups.get(name).push(d);
+        if (!groups.has(name)) groups.set(name, []);
+      }
     for (const [name, fns] of groups) {
       const key = `${g.prefix}:${name}`;
+      const devs = devGroups.get(name) || [];
       out.push({
         key,
         kind,
@@ -353,10 +364,11 @@ export function buildWidgets(raw, layout) {
         name,
         functions: fns.filter((f) => !isHidden(f)),
         hiddenFunctions: fns.filter(isHidden),
+        ...(kind === 'tracker' ? { devices: devs.filter((d) => !isHidden(d)) } : {}),
         color: safeColor(layout.widgets?.[key]?.color),
         icon: g.icon,
         layout: { ...DEFAULT_LAYOUT[g.type], ...(layout.widgets?.[key] || {}) },
-        hidden: fns.every(isHidden),
+        hidden: [...fns, ...devs].every(isHidden),
       });
     }
   }

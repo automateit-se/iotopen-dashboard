@@ -38,6 +38,24 @@ export const isGeo = (fn) => !!geoRole(fn);
 const validLat = (v) => Number.isFinite(v) && v >= -90 && v <= 90;
 const validLon = (v) => Number.isFinite(v) && v >= -180 && v <= 180;
 
+/** Metadata keys a device's fixed position may be under (the first one set wins). */
+export const META_LAT_KEYS = ['latitude', 'lat'];
+export const META_LON_KEYS = ['longitude', 'lon', 'lng', 'long'];
+const coord = (v) => {
+  const t = String(v ?? '').trim();
+  // "59.244" or, written the Swedish way, "59,244"
+  return /^-?\d+([.,]\d+)?$/.test(t) ? Number(t.replace(',', '.')) : NaN;
+};
+
+/** A device's fixed position from its metadata (latitude/longitude, lat/lon/lng/long), or null. */
+export function metaPosition(dev) {
+  const m = dev?.meta || {};
+  const pick = (keys) => keys.map((k) => m[k]).find((v) => v !== undefined && String(v).trim() !== '');
+  const lat = coord(pick(META_LAT_KEYS));
+  const lon = coord(pick(META_LON_KEYS));
+  return validLat(lat) && validLon(lon) && !(lat === 0 && lon === 0) ? { lat, lon } : null;
+}
+
 /**
  * Positions from separate latitude and longitude series ([{ ts, value }], sorted by time).
  * A position is only formed when both values have arrived within `window` seconds of each other, so a new
