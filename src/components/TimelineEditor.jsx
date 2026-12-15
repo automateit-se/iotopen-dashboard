@@ -34,7 +34,7 @@ const TEXT = {
     newTitle: 'Ny karta (Tracker)',
     editTitle: 'Redigera karta',
     defaultName: 'Positioner',
-    intro: 'Visar nuvarande position och ett spår av tidigare positioner. Bocka i de enheter som ska synas. Har en enhet flera positionsfunktioner kan du klicka på den och välja vilka: en latitude + en longitude, eller en geohash.',
+    intro: 'Visar nuvarande position och ett spår av tidigare positioner. Bocka i de enheter som ska synas. Har en enhet flera positionsfunktioner kan du klicka på den och välja vilka: en latitude + en longitude, eller en geohash. En enhet med latitude och longitude i sin metadata visas som en kartnål på sin fasta position.',
     showOther: 'Visa alla funktioner',
     none: 'Inga funktioner av typen latitude, longitude eller geohash hittades.',
     remove: 'Ta bort kartan',
