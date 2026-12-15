@@ -6,6 +6,8 @@ import { WidgetEditor } from '../components/WidgetEditor.jsx';
 import { AddWidget } from '../components/AddWidget.jsx';
 import { InstallationSettings } from '../components/InstallationSettings.jsx';
 import { TimelineEditor } from '../components/TimelineEditor.jsx';
+import { EnergyEditor } from '../components/EnergyEditor.jsx';
+import { ENERGY_META, roleOf } from '../lib/energy.js';
 import { LinkEditor } from '../components/LinkEditor.jsx';
 import { MqttEditor } from '../components/MqttEditor.jsx';
 import { TextEditor } from '../components/TextEditor.jsx';
@@ -27,7 +29,7 @@ import { EDGE_OFFLINE_TEXT, isBridgeStatus, sinceText, widgetEdgeStale } from '.
 import { currentModeText } from '../lib/thermostat.js';
 import { errText } from '../components/Modal.jsx';
 import { Icon } from '../components/icons.jsx';
-import { INST_META, OBJ_META, GROUPS, WIDGET_LABEL, THEME_META, EXTRA_FIELDS, applyTheme, isAdmin, writeObjectMeta, suggestType, widgetFunctions, fnName, stateColor, isLight, newLinkKey, newExtraKey, newTextKey, newImageKey, widgetTypes, widgetKey, keyOf, pagesOf, pageOfWidget, newPageId, writeBackground } from '../lib/dashboard.js';
+import { INST_META, OBJ_META, GROUPS, WIDGET_LABEL, THEME_META, EXTRA_FIELDS, applyTheme, isAdmin, writeObjectMeta, suggestType, widgetFunctions, fnName, stateColor, isLight, newLinkKey, newExtraKey, newTextKey, newImageKey, widgetTypes, widgetKey, keyOf, ENERGY_KEY, pagesOf, pageOfWidget, newPageId, writeBackground } from '../lib/dashboard.js';
 
 const LIVE_LABEL = { live: 'Live', connecting: 'Ansluter…', offline: 'Polling', failed: 'Polling', off: 'Polling' };
 
@@ -58,6 +60,7 @@ export default function Dashboard({ iid, pageId = '' }) {
   const [mqttEditor, setMqttEditor] = useState(null); // { key } – key null = new
   const [textEditor, setTextEditor] = useState(null); // { key } - key null = new
   const [imageEditor, setImageEditor] = useState(null); // { key } - key null = new
+  const [energyEditor, setEnergyEditor] = useState(false);
   const [pageEditor, setPageEditor] = useState(null); // { id } – id null = new
   const [settings, setSettings] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -261,6 +264,38 @@ export default function Dashboard({ iid, pageId = '' }) {
     await reload({ quiet: true });
   };
 
+  /**
+   * The energy flow: roles = { function id: role } as dashboard.energy on each function (others lose theirs);
+   * label, colour, size and "invert" under "e:flow" in the layout.
+   */
+  const onSaveEnergy = async (roles, params) => {
+    for (const f of raw.functions) {
+      const cur = String(f.meta?.[ENERGY_META] || '');
+      const next = roles[String(f.id)] || (roleOf(f) ? '' : cur);
+      if (next !== cur) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: next });
+    }
+    await editLayout((cur) => {
+      const all = { ...cur.widgets };
+      widgets.forEach((w, i) => (all[w.key] = { ...(all[w.key] || {}), order: i }));
+      all[ENERGY_KEY] = { ...(all[ENERGY_KEY] || { order: widgets.length, ...pageField }), ...params };
+      for (const [p, v] of Object.entries(all[ENERGY_KEY])) if (v === '' || v === undefined || v === null) delete all[ENERGY_KEY][p];
+      return { ...cur, widgets: all };
+    });
+    setEnergyEditor(false);
+    await reload({ quiet: true });
+  };
+
+  const onRemoveEnergy = async () => {
+    for (const f of raw.functions) if (roleOf(f)) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: '' });
+    await editLayout((cur) => {
+      const all = { ...cur.widgets };
+      delete all[ENERGY_KEY];
+      return { ...cur, widgets: all };
+    });
+    setEnergyEditor(false);
+    await reload({ quiet: true });
+  };
+
   /** Link buttons (www) exist only in the layout file. */
   const onSaveLink = async (key, params) => {
     await editLayout((cur) => {
@@ -408,6 +443,7 @@ export default function Dashboard({ iid, pageId = '' }) {
     if (w.kind === 'mqtt') return setMqttEditor({ key: w.key });
     if (w.kind === 'text') return setTextEditor({ key: w.key });
     if (w.kind === 'image') return setImageEditor({ key: w.key });
+    if (w.kind === 'energy') return setEnergyEditor(true);
     setEditor({ kind: w.kind, obj: w.obj, base: w.baseObj || w.obj, extra: !!w.extra, widgetType: w.type, key: w.key });
   };
 
@@ -650,7 +686,7 @@ export default function Dashboard({ iid, pageId = '' }) {
                       <span className="grip" title="Dra för att flytta">
                         <Icon name="grip" size={16} />
                       </span>
-                      {w.kind !== 'missing' && (
+                      {w.kind !== 'missing' && w.kind !== 'energy' && (
                         <button type="button" className="icon-btn" onClick={() => copyWidget(w)} aria-label={`Kopiera ${w.name}`} title="Kopiera">
                           <Icon name="copy" size={16} />
                         </button>
@@ -697,6 +733,10 @@ export default function Dashboard({ iid, pageId = '' }) {
           onNewImage={() => {
             setAdding(false);
             setImageEditor({ key: null });
+          }}
+          onNewEnergy={() => {
+            setAdding(false);
+            setEnergyEditor(true);
           }}
           onPick={(c, type) => {
             setAdding(false);
@@ -755,6 +795,16 @@ export default function Dashboard({ iid, pageId = '' }) {
           onClose={() => setTimelineEditor(null)}
           onSave={(name, ids, params) => onSaveGroup(timelineEditor.group, timelineEditor.name, name, ids, params)}
           onRemove={() => onRemoveGroup(timelineEditor.group, timelineEditor.name)}
+        />
+      )}
+      {energyEditor && raw && (
+        <EnergyEditor
+          raw={raw}
+          entry={layout.widgets?.[ENERGY_KEY] || null}
+          valueOf={ctx.valueOf}
+          onClose={() => setEnergyEditor(false)}
+          onSave={onSaveEnergy}
+          onRemove={onRemoveEnergy}
         />
       )}
       {linkEditor && (

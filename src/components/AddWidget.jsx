@@ -6,9 +6,10 @@ import { candidates, isHidden, fitsType, devName as deviceName, WIDGET_LABEL } f
 import { formatValue } from '../lib/format.js';
 import { isMediaDevice } from '../lib/media.js';
 import { isThermostatDevice } from '../lib/thermostat.js';
+import { roleOf } from '../lib/energy.js';
 
 // the miniatures under the hint: what can be made from a function or device
-const THUMBS = ['value', 'chart', 'gauge', 'switch', 'status', 'number', 'button', 'consumption', 'sum', 'card', 'media', 'thermostat', 'mode', 'schedule', 'heatmap'];
+const THUMBS = ['value', 'chart', 'gauge', 'switch', 'status', 'number', 'button', 'consumption', 'sum', 'card', 'media', 'thermostat', 'mode', 'schedule', 'heatmap', 'spotprice'];
 
 // focus the search only with a mouse: on a touch screen it opens the keyboard over half the list
 const DEVICE_AS = {
@@ -22,7 +23,7 @@ const FINE_POINTER = typeof window !== 'undefined' && !!window.matchMedia?.('(ho
  * Lists functions and devices, grouped per device; a function that already has widgets can get another type: click a device to open it and pick one of its
  * functions (or the whole device as a card, or as a media player when it has media functions). Search and the miniatures narrow the list.
  */
-export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMqtt, onNewText, onNewImage, onClose }) {
+export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMqtt, onNewText, onNewImage, onNewEnergy, onClose }) {
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [open, setOpen] = useState(() => new Set());
@@ -102,6 +103,9 @@ export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMq
         <button type="button" className="btn block-left" onClick={() => onNewGroup('tracker')}>
           <Icon name="map" size={16} /> Ny karta (Tracker) med position och spår
         </button>
+        <button type="button" className="btn block-left" onClick={onNewEnergy}>
+          <Icon name="bolt" size={16} /> {(raw?.functions || []).some(roleOf) ? 'Energiflödet: sol, vind, nät, batteri och fastigheten' : 'Nytt energiflöde: sol, vind, nät, batteri och fastigheten'}
+        </button>
         <button type="button" className="btn block-left" onClick={onNewLink}>
           <Icon name="link" size={16} /> Ny länkknapp till en webbsida eller en annan sida i dashboarden
         </button>
@@ -116,7 +120,7 @@ export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMq
         </button>
       </div>
       <p className="muted small add-hint">
-        Övriga widgets (värde, graf, mätare, brytare, status, börvärde, tryckknapp, förbrukning, summa per period, enhetskort, media, termostat, läge, schema, värmekarta): välj först en funktion eller enhet nedan, sedan typ i nästa steg.
+        Övriga widgets (värde, graf, mätare, brytare, status, börvärde, tryckknapp, förbrukning, summa per period, elpris, enhetskort, media, termostat, läge, schema, värmekarta): välj först en funktion eller enhet nedan, sedan typ i nästa steg.
         Klicka på en miniatyr för att bara se det som passar. En funktion kan ha flera widgets, även av samma typ, t.ex. fyra tryckknappar som skickar olika värden.
       </p>
       <div className="thumbs" role="group" aria-label="Widgettyper">

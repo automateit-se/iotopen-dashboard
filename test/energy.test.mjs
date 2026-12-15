@@ -1,0 +1,83 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { roleOf, energyFunctions, toKw, flowNow, direction, lineWidth, formatPower, nodeNote } from '../src/lib/energy.js';
+
+const fn = (id, role, unit = 'kW', extra = {}) => ({ id, meta: { 'dashboard.energy': role, unit, ...extra } });
+const unitOf = (f) => f.meta.unit;
+
+test('roles from metadata', () => {
+  assert.equal(roleOf(fn(1, 'Solar')), 'solar');
+  assert.equal(roleOf(fn(1, 'sun')), '');
+  assert.equal(roleOf({}), '');
+  const by = energyFunctions([fn(1, 'solar'), fn(2, 'solar', 'W', { visible: 'false' }), fn(3, 'grid'), fn(4, '')], (f) => f.meta.visible === 'false');
+  assert.deepEqual(by.solar.map((f) => f.id), [1]);
+  assert.deepEqual(by.grid.map((f) => f.id), [3]);
+  assert.deepEqual(by.wind, []);
+});
+
+test('power in kW from W, kW and MW', () => {
+  assert.equal(toKw('W', 2500), 2.5);
+  assert.equal(toKw('kW', '3.5'), 3.5);
+  assert.equal(toKw('MW', 1.2), 1200);
+  assert.equal(toKw('', 4), 4);
+  assert.equal(toKw('W', 'x'), null);
+});
+
+test('the flow: sun and battery cover the load, the rest is sold', () => {
+  const vals = { 1: 6000, 2: -1.5, 3: 2, 4: 64 };
+  const by = energyFunctions([fn(1, 'solar', 'W'), fn(2, 'grid'), fn(3, 'battery'), fn(4, 'soc', '%')]);
+  const f = flowNow(by, (x) => vals[x.id], unitOf);
+  assert.equal(f.solar, 6);
+  assert.equal(f.grid, -1.5);
+  assert.equal(f.battery, 2);
+  assert.equal(f.soc, 64);
+  assert.equal(f.wind, null);
+  assert.equal(f.loadMeasured, false);
+  assert.equal(f.load, 2.5); // 6 - 1.5 sold - 2 into the battery
+  assert.equal(f.selfShare, 1);
+});
+
+test('the flow: a measured load, buying, and a meter counted the other way', () => {
+  const vals = { 1: 3, 2: -1, 3: 5 };
+  const by = energyFunctions([fn(1, 'grid'), fn(2, 'battery'), fn(3, 'load')]);
+  const f = flowNow(by, (x) => vals[x.id], unitOf, { battery: true });
+  assert.equal(f.battery, 1); // inverted: charging
+  assert.equal(f.load, 5);
+  assert.equal(f.loadMeasured, true);
+  assert.equal(f.selfShare, 0.4); // 3 of 5 bought
+});
+
+test('several functions of a role are added; several batteries give the mean level', () => {
+  const vals = { 1: 2, 2: 3, 3: 40, 4: 60 };
+  const by = energyFunctions([fn(1, 'solar'), fn(2, 'solar'), fn(3, 'soc', '%'), fn(4, 'soc', '%')]);
+  const f = flowNow(by, (x) => vals[x.id], unitOf);
+  assert.equal(f.solar, 5);
+  assert.equal(f.soc, 50);
+  assert.equal(f.load, 5);
+});
+
+test('nothing known: no load', () => {
+  const f = flowNow(energyFunctions([fn(1, 'soc', '%')]), () => 50, unitOf);
+  assert.equal(f.load, null);
+  assert.equal(f.selfShare, null);
+});
+
+test('directions, widths and texts', () => {
+  assert.equal(direction('solar', 3), 'in');
+  assert.equal(direction('solar', 0), 'idle');
+  assert.equal(direction('grid', -2), 'out');
+  assert.equal(direction('battery', 2), 'out');
+  assert.equal(direction('battery', -2), 'in');
+  assert.equal(direction('load', 4), 'out');
+  assert.equal(lineWidth(0, 10), 1.5);
+  assert.equal(lineWidth(10, 10), 7);
+  assert.equal(lineWidth(20, 10), 7);
+  assert.equal(formatPower(3.24), '3,2 kW');
+  assert.equal(formatPower(0.85), '850 W');
+  assert.equal(formatPower(-1.5), '−1,5 kW');
+  assert.equal(formatPower(1500), '1,5 MW');
+  assert.equal(formatPower(null), '–');
+  assert.equal(nodeNote('grid', -1), 'Säljer');
+  assert.equal(nodeNote('battery', 1), 'Laddar');
+  assert.equal(nodeNote('wind', 0), 'Står still');
+});

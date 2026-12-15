@@ -62,6 +62,7 @@ setTimeout(() => {
 const installations = [
   { id: 1001, name: 'Kontoret', client_id: 5001, organization_id: 1 },
   { id: 1002, name: 'Lagret', client_id: 5002, organization_id: 1 },
+  { id: 1003, name: 'Gården', client_id: 5003, organization_id: 1 },
 ].map((i) => ({ capabilities: [], assigned: true, users: [1], notes: '', meta: {}, protected_meta: {}, ...i }));
 
 const devices = [];
@@ -298,6 +299,71 @@ function signal(iid, topic, gen) {
   signal(iid, 'obj/lager/2/door', () => (Math.random() < 0.3 ? 1 : 0));
 }
 
+// Gården – a made-up farm with sun, wind, a battery and three large loads, for the Energi page. One model in kW, so
+// the grid is what the others leave: grid = load - sun - wind + battery charging.
+const farm = {};
+{
+  const hourOf = (ts) => {
+    const d = new Date(ts * 1000);
+    return d.getHours() + d.getMinutes() / 60;
+  };
+  const solar = (ts) => Math.max(0, Math.sin((Math.PI * (hourOf(ts) - 8)) / 8)) * 7.5 * (0.65 + 0.35 * Math.sin(ts / 4100));
+  const wind = (ts) => Math.max(0, 1.8 + 1.4 * Math.sin(ts / 7000) + 0.4 * Math.sin(ts / 1300));
+  const heatPump = (ts) => 2.2 * (0.6 + 0.4 * Math.sin(ts / 2400));
+  const charger = (ts) => (hourOf(ts) >= 22 || hourOf(ts) < 5 ? 7.4 : 0);
+  const barn = (ts) => 0.9 + 0.5 * Math.max(0, Math.sin(ts / 3300));
+  const load = (ts) => 0.6 + heatPump(ts) + charger(ts) + barn(ts);
+  const battery = (ts) => {
+    const h = hourOf(ts);
+    const surplus = solar(ts) + wind(ts) - load(ts);
+    if (h >= 17 && h < 20) return -2.5;
+    return surplus > 0.2 ? Math.min(2.5, surplus) : 0;
+  };
+  const soc = (ts) => {
+    const h = hourOf(ts);
+    return h < 9 ? 35 - h : h < 17 ? 26 + (h - 9) * 6 : h < 20 ? 74 - (h - 17) * 12 : 38 - (h - 20);
+  };
+  Object.assign(farm, { solar, wind, heatPump, charger, barn, load, battery, soc, hourOf });
+  const iid = 1003;
+  const spot = dev(iid, 'spotprices', 'Spotprices', { device_type: 'Spotprice electricity', credits: 'mgrey.se, elprisetjustnu.se' });
+  farm.spot = fn(iid, spot, 'spot price', 'Spot price - SE3', 'obj/spot/SE3/sek', { unit: 'SEK/kWh', format: '%0.4f SEK/kWh', spot_market_area: 'SE3', spot_source: 'elprisetjustnu.se', spot_resolution: '15', 'dashboard.widget': 'spotprice', 'dashboard.nickname': 'Elpris SE3', 'dashboard.icon': 'bolt' });
+  farm.spotNow = fn(iid, spot, 'spot price now', 'Spot price now - SE3', 'obj/spot/SE3/sek/now', { unit: 'SEK/kWh', format: '%0.2f kr/kWh', spot_market_area: 'SE3', 'dashboard.widget': 'value', 'dashboard.nickname': 'Elpris just nu', 'dashboard.icon': 'bolt' });
+  const inverter = dev(iid, 'inverter', 'Växelriktare');
+  farm.solarFn = fn(iid, inverter, 'power', 'Solceller effekt', 'obj/farm/solar/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'solar', 'dashboard.chart': 'Produktion', 'dashboard.color': '#f59e0b' });
+  farm.batteryFn = fn(iid, inverter, 'power', 'Batteri effekt', 'obj/farm/battery/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'battery' });
+  farm.socFn = fn(iid, inverter, 'battery', 'Batteri laddnivå', 'obj/farm/battery/soc', { unit: '%', format: '%d %%', min: '0', max: '100', 'dashboard.energy': 'soc', 'dashboard.widget': 'gauge', 'dashboard.nickname': 'Batteri', 'dashboard.icon': 'battery', 'dashboard.color': '#16a34a' });
+  const turbine = dev(iid, 'wind_turbine', 'Vindkraftverk');
+  farm.windFn = fn(iid, turbine, 'power', 'Vindkraft effekt', 'obj/farm/wind/power', { unit: 'kW', format: '%.1f kW', 'dashboard.energy': 'wind', 'dashboard.chart': 'Produktion', 'dashboard.color': '#0ea5e9' });
+  const genset = dev(iid, 'generator', 'Reservaggregat');
+  fn(iid, genset, 'power', 'Reservaggregat effekt', 'obj/farm/backup/power', { unit: 'kW', format: '%.1f kW', 'dashboard.energy': 'backup' });
+  const main = dev(iid, 'meter', 'Elmätare huvudcentral');
+  farm.gridFn = fn(iid, main, 'power', 'Nät effekt', 'obj/farm/grid/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'grid' });
+  const loads = [
+    ['heatpump', 'Värmepump', farm.heatPump, '#ea580c'],
+    ['charger', 'Laddbox', farm.charger, '#7c3aed'],
+    ['barn', 'Ladugård', farm.barn, '#0d9488'],
+  ];
+  farm.loads = loads.map(([id, name, gen, color]) => {
+    const d = dev(iid, 'meter', `Undermätare ${name.toLowerCase()}`);
+    fn(iid, d, 'power', `${name} effekt`, `obj/farm/${id}/power`, { unit: 'kW', format: '%.1f kW' });
+    const energy = fn(iid, d, 'energy', `${name} energi`, `obj/farm/${id}/energy`, { unit: 'kWh', format: '%.1f kWh', 'dashboard.nickname': name, 'dashboard.color': color });
+    signal(iid, `obj/farm/${id}/power`, (ts) => gen(ts));
+    return { id, gen, energy, total: 1000 + Math.round(Math.random() * 500) };
+  });
+  farm.temp = fn(iid, null, 'outdoor_temperature', 'Utetemperatur', 'obj/farm/weather/temp', { unit: '°C', format: '%.1f °C', 'dashboard.widget': 'value', 'dashboard.icon': 'thermometer' });
+  farm.windSpeed = fn(iid, null, 'wind_speed', 'Vind', 'obj/farm/weather/wind', { unit: 'm/s', format: '%.1f m/s', 'dashboard.widget': 'value', 'dashboard.icon': 'wind' });
+  farm.sun = fn(iid, null, 'irradiance', 'Instrålning', 'obj/farm/weather/irradiance', { unit: 'W/m²', format: '%d W/m²', 'dashboard.widget': 'value', 'dashboard.icon': 'sun' });
+  signal(iid, 'obj/farm/solar/power', solar);
+  signal(iid, 'obj/farm/wind/power', wind);
+  signal(iid, 'obj/farm/backup/power', () => 0);
+  signal(iid, 'obj/farm/battery/power', battery);
+  signal(iid, 'obj/farm/battery/soc', (ts) => Math.round(soc(ts)));
+  signal(iid, 'obj/farm/grid/power', (ts) => load(ts) - solar(ts) - wind(ts) + battery(ts));
+  signal(iid, 'obj/farm/weather/temp', (ts) => -3 + 4 * Math.sin((Math.PI * (hourOf(ts) - 9)) / 12) + Math.sin(ts / 9000));
+  signal(iid, 'obj/farm/weather/wind', (ts) => 2.5 + wind(ts) * 1.6);
+  signal(iid, 'obj/farm/weather/irradiance', (ts) => Math.round(solar(ts) * 55));
+}
+
 const clientOf = (iid) => installations.find((i) => i.id === iid).client_id;
 for (const s of signals) {
   for (let ts = now() - 48 * 3600; ts <= now() - 60; ts += 900) {
@@ -471,6 +537,63 @@ function addFile(iid, name, mime, buf) {
 // an image for the image widget: a plan of the office, as an installation file
 // a kitchen of 8 × 8 m to put under the presence heat map: counters, an island and a table
 addFile(1001, 'planritning-kok.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f4f7f9"/><g fill="#dfe7ec" stroke="#0d3e53" stroke-width="3"><rect x="100" y="0" width="210" height="45"/><rect x="310" y="0" width="45" height="150"/><rect x="135" y="180" width="80" height="85" rx="6"/><rect x="115" y="295" width="100" height="80" rx="10"/></g><g fill="none" stroke="#0d3e53" stroke-width="8"><path d="M0 0H400V400H0Z"/></g><g font-family="sans-serif" font-size="15" fill="#0d3e53"><text x="120" y="28">Bänk</text><text x="300" y="390">Vardagsrum</text></g></svg>'));
+// Gården: spot prices for today, and tomorrow from 13:00, stored ahead like the edge app does (made-up prices: cheap at
+// night and at midday, dear in the morning and evening); meter readings of the loads for 8 days; and the Energi page
+{
+  const dayAt = (k) => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() + k).getTime() / 1000;
+  };
+  const price = (ts, k) => {
+    const h = farm.hourOf(ts);
+    const base = h < 5 ? 0.22 : h < 7 ? 0.6 : h < 10 ? 1.85 : h < 15 ? 0.7 : h < 17 ? 1.1 : h < 21 ? 2.3 : 0.8;
+    return +((base * (k ? 0.85 : 1) + 0.08 * Math.sin(ts / 2000) + (k ? 0.05 : 0))).toFixed(5);
+  };
+  farm.publishPrices = (k, live) => {
+    for (let ts = dayAt(k); ts < dayAt(k + 1); ts += 900) record(1003, 'obj/spot/SE3/sek', ts, price(ts, k), live);
+  };
+  for (const k of [-1, 0]) farm.publishPrices(k, false);
+  if (new Date().getHours() >= 13) farm.publishPrices(1, false);
+  else setTimeout(() => farm.publishPrices(1, true), dayAt(0) * 1000 + 13 * 3600 * 1000 - Date.now());
+  for (let ts = Math.floor((now() - 8 * 86400) / 3600) * 3600; ts <= now() - 60; ts += 3600)
+    for (const l of farm.loads) {
+      l.total += l.gen(ts);
+      record(1003, l.energy.meta.topic_read, ts, +l.total.toFixed(2), false);
+    }
+  setInterval(() => {
+    for (const l of farm.loads) {
+      l.total += l.gen(now()) / 60;
+      record(1003, l.energy.meta.topic_read, now(), +l.total.toFixed(2), true);
+    }
+    // the price right now, as the edge app sends it when a new quarter starts
+    const q = Math.floor(now() / 900) * 900;
+    const cur = logs.findLast((e) => e.installation_id === 1003 && e.topic === 'obj/spot/SE3/sek' && e.timestamp === q);
+    if (cur && statuses.get('1003|obj/spot/SE3/sek/now')?.timestamp !== q) record(1003, 'obj/spot/SE3/sek/now', q, cur.value, true);
+  }, 60000);
+  const q = Math.floor(now() / 900) * 900;
+  const cur = logs.findLast((e) => e.installation_id === 1003 && e.topic === 'obj/spot/SE3/sek' && e.timestamp === q);
+  if (cur) record(1003, 'obj/spot/SE3/sek/now', q, cur.value, false);
+  const f = (x) => `f:${x.id}`;
+  const layout = {
+    version: 2,
+    pages: [
+      { id: 'energi', title: 'Energi', icon: 'bolt' },
+    ],
+    widgets: {
+      'e:flow': { order: 0, w: 4, h: 3, page: 'energi' },
+      [f(farm.spot)]: { order: 1, w: 4, h: 3, page: 'energi', block: 3 },
+      [f(farm.socFn)]: { order: 2, w: 2, h: 2, page: 'energi', min: 0, max: 100 },
+      [f(farm.spotNow)]: { order: 3, w: 2, h: 1, page: 'energi' },
+      [f(farm.temp)]: { order: 4, w: 2, h: 1, page: 'energi', spark: true, hours: 24 },
+      'c:Produktion': { order: 5, w: 4, h: 2, page: 'energi', hours: 24 },
+      [f(farm.loads[0].energy)]: { order: 6, w: 4, h: 2, page: 'energi', period: 'day', count: 7, mode: 'counter', more: farm.loads.slice(1).map((l) => l.energy.id) },
+      [f(farm.windSpeed)]: { order: 7, w: 2, h: 1, page: 'energi', spark: true, hours: 24 },
+      [f(farm.sun)]: { order: 8, w: 2, h: 1, page: 'energi', spark: true, hours: 24 },
+    },
+  };
+  farm.loads[0].energy.meta['dashboard.widget'] = 'consumption';
+  addFile(1003, 'dashboard-layout.json', 'application/json', Buffer.from(JSON.stringify(layout, null, 2)));
+}
 addFile(1001, 'planritning-kontoret.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260"><rect width="400" height="260" fill="#f4f7f9"/><g fill="none" stroke="#0d3e53" stroke-width="6"><rect x="20" y="20" width="360" height="220"/><path d="M200 20v90M200 150v90M20 130h120M260 130h120"/></g><g font-family="sans-serif" font-size="18" fill="#0d3e53"><text x="60" y="80">Kontor</text><text x="250" y="80">Mötesrum</text><text x="60" y="200">Kök</text><text x="250" y="200">Entré</text></g><circle cx="300" cy="215" r="8" fill="#16a34a"/></svg>'));
 
 // ---------------- http helpers ----------------

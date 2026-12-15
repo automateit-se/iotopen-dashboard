@@ -1,0 +1,108 @@
+// The energy flow (Energiflöde): power right now between the sources (sun, wind, backup), the grid, a battery and
+// the property. Each function's part is its metadata dashboard.energy = <role>. No imports, so it can be tested
+// without a browser.
+//
+// Signs: grid positive = bought (import), negative = sold (export); battery positive = charging, negative =
+// discharging. A meter that counts the other way is turned with the widget's "Omvänt tecken" (layout "invert").
+
+export const ENERGY_META = 'dashboard.energy';
+
+export const ROLES = [
+  { id: 'solar', label: 'Sol', icon: 'sun', color: '#f59e0b', help: 'Effekt från solceller' },
+  { id: 'wind', label: 'Vind', icon: 'wind', color: '#0ea5e9', help: 'Effekt från vindkraftverk' },
+  { id: 'backup', label: 'Reservkraft', icon: 'power', color: '#a855f7', help: 'Effekt från reservaggregat' },
+  { id: 'grid', label: 'Nät', icon: 'bolt', color: '#64748b', help: 'Effekt mot elnätet: plus = köper, minus = säljer', signed: true },
+  { id: 'battery', label: 'Batteri', icon: 'battery', color: '#16a34a', help: 'Batteriets effekt: plus = laddar, minus = laddar ur', signed: true },
+  { id: 'soc', label: 'Laddnivå', icon: 'battery', color: '#16a34a', help: 'Batteriets laddnivå i %', percent: true },
+  { id: 'load', label: 'Fastigheten', icon: 'home', color: '', help: 'Total förbrukning. Finns inte = räknas ut från produktion, nät och batteri' },
+];
+export const ROLE_IDS = ROLES.map((r) => r.id);
+export const SOURCES = ['solar', 'wind', 'backup'];
+
+/** The role of a function, or ''. */
+export const roleOf = (fn) => {
+  const r = String(fn?.meta?.[ENERGY_META] || '').trim().toLowerCase();
+  return ROLE_IDS.includes(r) ? r : '';
+};
+
+/** Functions per role (visible ones only when `isHidden` is given). */
+export function energyFunctions(functions, isHidden = () => false) {
+  const out = Object.fromEntries(ROLE_IDS.map((r) => [r, []]));
+  for (const f of functions || []) {
+    const r = roleOf(f);
+    if (r && !isHidden(f)) out[r].push(f);
+  }
+  return out;
+}
+
+/** A power value in kW, from the function's unit (W, kW or MW; no unit = kW). */
+export function toKw(unit, value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  const u = String(unit || '').trim();
+  if (/^MW/.test(u)) return n * 1000;
+  if (/^kw/i.test(u)) return n;
+  if (/^w/i.test(u)) return n / 1000;
+  return n;
+}
+
+/**
+ * The flow right now. `byRole` from energyFunctions, `read(fn)` the function's latest value, `unitOf(fn)` its unit,
+ * `invert` the roles counted the other way ({ grid: true }). Each role is the sum of its functions, null when it
+ * has none or none has a value. Without a load function, the load is worked out: sources + grid - battery.
+ */
+export function flowNow(byRole, read, unitOf, invert = {}) {
+  const sum = (role) => {
+    let any = false;
+    let s = 0;
+    for (const f of byRole[role] || []) {
+      const kw = role === 'soc' ? Number(read(f)) : toKw(unitOf(f), read(f));
+      if (!Number.isFinite(kw)) continue;
+      any = true;
+      s += kw;
+    }
+    if (!any) return null;
+    return invert[role] && role !== 'soc' ? -s : s;
+  };
+  const f = Object.fromEntries(ROLE_IDS.map((r) => [r, sum(r)]));
+  if (byRole.soc?.length > 1 && f.soc !== null) f.soc /= byRole.soc.filter((x) => Number.isFinite(Number(read(x)))).length; // several batteries: the mean
+  f.loadMeasured = f.load !== null;
+  if (!f.loadMeasured) {
+    const known = f.grid !== null || SOURCES.some((r) => f[r] !== null);
+    f.load = known ? SOURCES.reduce((a, r) => a + (f[r] || 0), 0) + (f.grid || 0) - (f.battery || 0) : null;
+  }
+  const produced = SOURCES.reduce((a, r) => a + Math.max(0, f[r] || 0), 0) + Math.max(0, -(f.battery || 0));
+  // how much of the load is covered without buying: production and battery, at most 100 %
+  f.selfShare = f.load > 0.001 ? Math.max(0, Math.min(1, (f.load - Math.max(0, f.grid || 0)) / f.load)) : null;
+  f.produced = produced;
+  return f;
+}
+
+/** Which way power goes on a node's line: 'in' (towards the property), 'out' (from it) or 'idle'. */
+export function direction(role, kw) {
+  if (kw === null || kw === undefined || Math.abs(kw) < 0.005) return 'idle';
+  if (SOURCES.includes(role)) return kw > 0 ? 'in' : 'out';
+  if (role === 'grid') return kw > 0 ? 'in' : 'out';
+  if (role === 'battery') return kw > 0 ? 'out' : 'in';
+  return 'out'; // the load
+}
+
+/** Line width (1.5-7) for a power, compared with the largest on the widget. */
+export const lineWidth = (kw, max) => (max > 0 && Number.isFinite(kw) ? 1.5 + 5.5 * Math.min(1, Math.abs(kw) / max) : 1.5);
+
+/** "3,2 kW", "850 W", "12 MW" with Swedish decimals. */
+export function formatPower(kw) {
+  if (kw === null || kw === undefined || !Number.isFinite(kw)) return '–';
+  const a = Math.abs(kw);
+  const s = a >= 1000 ? `${(kw / 1000).toFixed(a >= 10000 ? 0 : 1)} MW` : a >= 1 ? `${kw.toFixed(a >= 100 ? 0 : 1)} kW` : `${Math.round(kw * 1000)} W`;
+  return s.replace('.', ',').replace('-', '−');
+}
+
+/** The text under a node: what it does right now. */
+export function nodeNote(role, kw) {
+  const d = direction(role, kw);
+  if (role === 'grid') return d === 'in' ? 'Köper' : d === 'out' ? 'Säljer' : 'Ingen handel';
+  if (role === 'battery') return d === 'out' ? 'Laddar' : d === 'in' ? 'Laddar ur' : 'Vilar';
+  if (SOURCES.includes(role)) return d === 'idle' ? 'Står still' : 'Producerar';
+  return '';
+}
