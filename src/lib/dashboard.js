@@ -36,7 +36,7 @@
 //
 // The energy flow ("e:flow") is one widget per installation: its functions have dashboard.energy = <role> (solar,
 // wind, backup, grid, battery, soc, load), see lib/energy.js; label, colour and "invert" are in its layout entry.
-// The key figures ("e:kpi", Nyckeltal) are one widget per installation too: meter readings with dashboard.energy =
+// The key figures ("e:kpi", Nyckeltal energi) are one widget per installation too: meter readings with dashboard.energy =
 // bought, sold, produced, charged or discharged, see lib/kpi.js; label, spot function and period in its layout entry.
 //
 // Pages: layout.pages = [{ id, title, icon, theme: { "dashboard.color_*": colour }, background: { … } }]; a widget's
@@ -181,7 +181,7 @@ export const DEVICE_WIDGETS = [
   { id: 'media', label: 'Media', help: 'Mediaspelare: aktuell låt, status, spela/pausa, volym, mute och på/av från enhetens funktioner (…/playing, …/volume, …/mute, …/state, …/power).' },
   { id: 'thermostat', label: 'Termostat', help: 'Termostat: aktuell temperatur, börvärde med − / +, läge och drift från enhetens funktioner (…/current, …/target, …/mode, …/action).' },
 ];
-export const WIDGET_LABEL = { ...Object.fromEntries([...FUNCTION_WIDGETS, ...DEVICE_WIDGETS].map((w) => [w.id, w.label])), timeline: 'Tidslinje', multichart: 'Graf (flera)', tracker: 'Karta (Tracker)', energyflow: 'Energiflöde', energykpi: 'Nyckeltal', www: 'Länkknapp (www)', mqtt: 'MQTT', text: 'Text', image: 'Bild', missing: 'Saknas' };
+export const WIDGET_LABEL = { ...Object.fromEntries([...FUNCTION_WIDGETS, ...DEVICE_WIDGETS].map((w) => [w.id, w.label])), timeline: 'Tidslinje', multichart: 'Graf (flera)', tracker: 'Karta (Tracker)', energyflow: 'Energiflöde', energykpi: 'Nyckeltal energi', www: 'Länkknapp (www)', mqtt: 'MQTT', text: 'Text', image: 'Bild', missing: 'Saknas' };
 
 /** Widget types that can be half a row high, e.g. a banner across the top of the dashboard. */
 export const HALF_HEIGHT_TYPES = ['value', 'status', 'switch', 'button', 'mode', 'www', 'mqtt', 'text'];
@@ -410,7 +410,7 @@ export function buildWidgets(raw, layout) {
       key: KPI_KEY,
       kind: 'kpi',
       type: 'energykpi',
-      name: String(l.label || '').trim() || 'Nyckeltal',
+      name: String(l.label || '').trim() || 'Nyckeltal energi',
       functions: meters.filter((f) => !isHidden(f)),
       hiddenFunctions: meters.filter(isHidden),
       color: safeColor(l.color),

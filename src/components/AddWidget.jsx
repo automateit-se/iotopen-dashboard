@@ -7,7 +7,6 @@ import { formatValue } from '../lib/format.js';
 import { isMediaDevice } from '../lib/media.js';
 import { isThermostatDevice } from '../lib/thermostat.js';
 import { roleOf } from '../lib/energy.js';
-import { counterOf } from '../lib/kpi.js';
 
 // the miniatures under the hint: what can be made from a function or device
 const THUMBS = ['value', 'chart', 'gauge', 'switch', 'status', 'number', 'button', 'consumption', 'sum', 'card', 'media', 'thermostat', 'mode', 'schedule', 'heatmap', 'spotprice'];
@@ -108,7 +107,7 @@ export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMq
           <Icon name="bolt" size={16} /> {(raw?.functions || []).some(roleOf) ? 'Energiflödet: sol, vind, nät, batteri och fastigheten' : 'Nytt energiflöde: sol, vind, nät, batteri och fastigheten'}
         </button>
         <button type="button" className="btn block-left" onClick={onNewKpi}>
-          <Icon name="chart" size={16} /> {(raw?.functions || []).some(counterOf) ? 'Nyckeltalen: energi, effekttoppar, spotpris och batteri' : 'Nya nyckeltal: energi, effekttoppar, spotpris och batteri'}
+          <Icon name="chart" size={16} /> Nyckeltal energi: energi, effekttoppar, spotpris och batteri
         </button>
         <button type="button" className="btn block-left" onClick={onNewLink}>
           <Icon name="link" size={16} /> Ny länkknapp till en webbsida eller en annan sida i dashboarden

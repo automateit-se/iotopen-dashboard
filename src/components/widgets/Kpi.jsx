@@ -50,7 +50,7 @@ function Group({ title, children, note }) {
 }
 
 /**
- * Nyckeltal: energy, power peaks, money at the spot price and the battery for today, this week, this month or this
+ * Nyckeltal energi: energy, power peaks, money at the spot price and the battery for today, this week, this month or this
  * year, from the meter readings with dashboard.energy = bought, sold, produced, charged or discharged, the spot
  * price function and the battery metadata on the devices. The period can be changed by anyone without saving.
  */

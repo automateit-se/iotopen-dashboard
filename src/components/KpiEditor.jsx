@@ -4,7 +4,7 @@ import { DEFAULT_LAYOUT, WIDTH_OPTIONS, heightOptions, fnName, devName, isDiscre
 import { COUNTERS, KPI_PERIODS, BATTERY_META, counterOf, spotFunction, batteries, formatEnergy, formatKw } from '../lib/kpi.js';
 
 /**
- * Creates or edits the key figures (Nyckeltal). A meter's part is its metadata dashboard.energy = bought, sold,
+ * Creates or edits the key figures (Nyckeltal energi). A meter's part is its metadata dashboard.energy = bought, sold,
  * produced, charged or discharged (several per role are added up); the spot price function, the period shown
  * first, the name and the size are in the layout under "e:kpi". The battery's size is metadata on its devices,
  * shown here but set in Lynx.
@@ -65,7 +65,7 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
 
   return (
     <Modal
-      title={isNew ? 'Nya nyckeltal' : 'Redigera nyckeltalen'}
+      title={isNew ? 'Ny widget: Nyckeltal energi' : 'Redigera Nyckeltal energi'}
       onClose={onClose}
       footer={
         <>
@@ -154,8 +154,8 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
           ))}
         </select>
       </Field>
-      <Field label="Namn" help="Tomt = Nyckeltal.">
-        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Nyckeltal" />
+      <Field label="Namn" help="Tomt = Nyckeltal energi.">
+        <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Nyckeltal energi" />
       </Field>
       <div className="row gap">
         <Field label="Bredd (av 8)">

@@ -328,7 +328,7 @@ const farm = {};
   const spot = dev(iid, 'spotprices', 'Spotprices', { device_type: 'Spotprice electricity', credits: 'mgrey.se, elprisetjustnu.se' });
   farm.spot = fn(iid, spot, 'spot price', 'Spot price - SE3', 'obj/spot/SE3/sek', { unit: 'SEK/kWh', format: '%0.4f SEK/kWh', spot_market_area: 'SE3', spot_source: 'elprisetjustnu.se', spot_resolution: '15', 'dashboard.widget': 'spotprice', 'dashboard.nickname': 'Elpris SE3', 'dashboard.icon': 'bolt' });
   farm.spotNow = fn(iid, spot, 'spot price now', 'Spot price now - SE3', 'obj/spot/SE3/sek/now', { unit: 'SEK/kWh', format: '%0.2f kr/kWh', spot_market_area: 'SE3', 'dashboard.widget': 'value', 'dashboard.nickname': 'Elpris just nu', 'dashboard.icon': 'bolt' });
-  // the battery's size as metadata on its device, for the key figures (Nyckeltal)
+  // the battery's size as metadata on its device, for the key figures (Nyckeltal energi)
   const inverter = dev(iid, 'inverter', 'Växelriktare', { 'battery.capacity_kwh': '16', 'battery.power_kw': '5', 'battery.soc_min': '20', 'battery.soc_max': '100' });
   farm.solarFn = fn(iid, inverter, 'power', 'Solceller effekt', 'obj/farm/solar/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'solar', 'dashboard.chart': 'Produktion', 'dashboard.color': '#f59e0b' });
   farm.batteryFn = fn(iid, inverter, 'power', 'Batteri effekt', 'obj/farm/battery/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'battery' });
