@@ -1,0 +1,49 @@
+// The tracks of a map (Tracker widget) and what the card over a marker shows.
+import { normTopic } from '../api/lynx.js';
+import { devName, fnName, isHidden } from './dashboard.js';
+import { formatValue } from './format.js';
+import { geoRole, metaPosition } from './geo.js';
+
+/**
+ * Tracks of a tracker widget: its functions grouped per device. A track has a latitude + longitude pair or a
+ * geohash function (by function type). Devices of the widget (`devs`) with a fixed position in their metadata are
+ * pins: one position, no trail; a device that also has position functions on the map is drawn from those.
+ */
+export function tracksOf(fns, raw, devs = []) {
+  const byDev = new Map();
+  for (const f of fns) {
+    const role = geoRole(f);
+    if (!role) continue;
+    const key = f.meta?.device_id ? `d${f.meta.device_id}` : `f${f.id}`;
+    if (!byDev.has(key)) byDev.set(key, { key, fns: [] });
+    byDev.get(key).fns.push({ f, role, topic: normTopic(f.meta?.topic_read) });
+  }
+  const tracks = [...byDev.values()].map((t) => {
+    const dev = raw?.devices?.find((d) => `d${d.id}` === t.key);
+    const lat = t.fns.find((x) => x.role === 'lat');
+    const lon = t.fns.find((x) => x.role === 'lon');
+    const gh = t.fns.find((x) => x.role === 'geohash');
+    return { key: t.key, devId: dev?.id, name: dev ? devName(dev) : fnName(t.fns[0].f), lat, lon, gh, ok: !!(gh || (lat && lon)), topics: t.fns.map((x) => x.topic).filter(Boolean) };
+  });
+  const pins = devs
+    .filter((d) => !byDev.has(`d${d.id}`))
+    .map((d) => ({ key: `d${d.id}`, devId: d.id, name: devName(d), pin: metaPosition(d), ok: !!metaPosition(d), topics: [] }));
+  return [...tracks, ...pins];
+}
+
+/**
+ * What the card over a map marker shows: the latest values of the device's other functions (not its positions,
+ * not hidden ones), formatted as the value widgets do. At most `max` rows.
+ */
+export function deviceRows(devId, raw, valueOf, max = 8) {
+  if (devId === undefined || devId === null) return [];
+  return (raw?.functions || [])
+    .filter((f) => String(f.meta?.device_id) === String(devId) && !geoRole(f) && !isHidden(f))
+    .sort((a, b) => fnName(a).localeCompare(fnName(b), 'sv'))
+    .slice(0, max)
+    .map((f) => {
+      const v = valueOf?.(f);
+      return { id: f.id, name: fnName(f), text: v && v.value !== undefined && v.value !== null ? formatValue(f, v.value) : '–', ts: v?.timestamp };
+    });
+}
+

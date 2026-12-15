@@ -225,6 +225,13 @@ export default function Dashboard({ iid, pageId = '' }) {
       const next = want.has(f.id) ? name : cur === oldName ? '' : cur;
       if (next !== cur) await writeObjectMeta(iid, 'function', f, { [g.metaKey]: next });
     }
+    // a map's pins: devices with a fixed position, chosen as "d<id>"
+    if (group === 'tracker')
+      for (const d of raw.devices) {
+        const cur = String(d.meta?.[g.metaKey] || '');
+        const next = want.has(`d${d.id}`) ? name : cur === oldName ? '' : cur;
+        if (next !== cur) await writeObjectMeta(iid, 'device', d, { [g.metaKey]: next });
+      }
     await editLayout((cur) => {
       const all = { ...cur.widgets };
       widgets.forEach((w, i) => (all[w.key] = { ...(all[w.key] || {}), order: i }));
@@ -244,6 +251,7 @@ export default function Dashboard({ iid, pageId = '' }) {
   const onRemoveGroup = async (group, name) => {
     const g = GROUPS[group];
     for (const f of raw.functions) if (f.meta?.[g.metaKey] === name) await writeObjectMeta(iid, 'function', f, { [g.metaKey]: '' });
+    if (group === 'tracker') for (const d of raw.devices) if (d.meta?.[g.metaKey] === name) await writeObjectMeta(iid, 'device', d, { [g.metaKey]: '' });
     await editLayout((cur) => {
       const all = { ...cur.widgets };
       delete all[`${g.prefix}:${name}`];

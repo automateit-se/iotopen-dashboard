@@ -186,6 +186,17 @@ function signal(iid, topic, gen) {
   const car = dev(iid, 'vehicle', 'Servicebil');
   fn(iid, car, 'latitude', 'Servicebil latitud', 'obj/gps/1/lat', { format: '%.5f', 'dashboard.tracker': 'Fordon' });
   fn(iid, car, 'longitude', 'Servicebil longitud', 'obj/gps/1/lon', { format: '%.5f', 'dashboard.tracker': 'Fordon' });
+  fn(iid, car, 'speed', 'Servicebil hastighet', 'obj/gps/1/speed', { format: '%d km/h', unit: 'km/h' });
+  fn(iid, car, 'battery', 'Servicebil batteri', 'obj/gps/1/battery', { format: '%d %%', unit: '%' });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/gps/1/speed', value: 42, msg: '', timestamp: now() - 60 });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/gps/1/battery', value: 87, msg: '', timestamp: now() - 300 });
+  // places with a fixed position in their metadata: a pin on the map, its values on the card
+  const charger = dev(iid, 'charger', 'Laddstation kajen', { latitude: '59.3245', longitude: '18.0712', 'dashboard.tracker': 'Fordon' });
+  fn(iid, charger, 'power', 'Laddeffekt kajen', 'obj/charger/1/power', { format: '%.1f kW', unit: 'kW' });
+  fn(iid, charger, 'switch', 'Laddning pågår', 'obj/charger/1/state', { state_on: '1', state_off: '0', text_on: 'Laddar', text_off: 'Ledig' });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/charger/1/power', value: 10.8, msg: '', timestamp: now() - 120 });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/charger/1/state', value: 1, msg: '', timestamp: now() - 900 });
+  dev(iid, 'weather', 'Väderstation', { lat: '59,3402', lon: '18,0500' }); // not on a map yet: the editor offers it
   const boat = dev(iid, 'boat', 'Arbetsbåt');
   fn(iid, boat, 'geohash', 'Arbetsbåt position', 'obj/gps/2/geohash', { 'dashboard.tracker': 'Fordon' });
   // a machine with two position sources: the editor lets you pick which latitude + longitude to use
