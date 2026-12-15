@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
-import { unitOf, isHidden } from '../../lib/dashboard.js';
-import { energyFunctions, flowNow, flowRows, lineWidth, formatPower } from '../../lib/energy.js';
+import { unitOf, isHidden, fnName } from '../../lib/dashboard.js';
+import { config } from '../../api/config.js';
+import { staleReason } from '../../lib/fresh.js';
+import { ROLES, energyFunctions, flowNow, flowRows, lineWidth, formatPower } from '../../lib/energy.js';
 import { formatAge } from '../../lib/format.js';
 import { useSize } from './Tracker.jsx';
 
@@ -8,17 +10,33 @@ const ROW = 40; // px per row
 const GAP = 8;
 const ON = 0.005; // kW: below this a row is idle
 
-/** A column of rows: a dot in the row's colour, the name and the power; idle rows are dimmed. */
-function Rows({ rows }) {
+const STALE_TEXT = { tyst: 'tyst', offline: 'edge-klienten offline' };
+
+/** "Vind 1 (tyst), Vind 2 (edge-klienten offline)": the functions left out of a row and why. */
+const staleText = (list, why) => list.map((f) => `${fnName(f)} (${STALE_TEXT[why(f)] || why(f)})`).join(', ');
+
+/**
+ * A column of rows: a dot in the row's colour, the name and the power; idle rows are dimmed. A row with a function
+ * left out (silent or behind an offline edge client) is marked, and says which in its tooltip.
+ */
+function Rows({ rows, why }) {
   return (
     <div className="flow-col">
-      {rows.map((r) => (
-        <div key={r.key} className={`flow-row${r.kw > ON ? '' : ' idle'}`} style={{ '--flow-color': r.color || 'var(--tile-color)' }}>
-          <span className="flow-dot" />
-          <span className="flow-name">{r.label}</span>
-          <strong className="flow-kw">{formatPower(r.kw)}</strong>
-        </div>
-      ))}
+      {rows.map((r) => {
+        const out = r.stale?.length ? staleText(r.stale, why) : '';
+        return (
+          <div
+            key={r.key}
+            className={`flow-row${r.kw > ON ? '' : ' idle'}${out ? ' stale' : ''}`}
+            style={{ '--flow-color': r.color || 'var(--tile-color)' }}
+            title={out ? `Inget färskt värde, räknas inte med: ${out}` : undefined}>
+            <span className="flow-dot" />
+            <span className="flow-name">{r.label}</span>
+            {out && <span className="flow-stale" aria-label="Inget färskt värde">!</span>}
+            <strong className="flow-kw">{formatPower(r.kw)}</strong>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -56,7 +74,9 @@ function Lines({ rows, height, width, toHub, max }) {
 export function EnergyFlowWidget({ w, ctx }) {
   const byRole = useMemo(() => energyFunctions(ctx.raw?.functions, isHidden), [ctx.raw]);
   const [box, { width }] = useSize();
-  const flow = flowNow(byRole, (f) => ctx.valueOf(f)?.value, unitOf, w.layout.invert || {});
+  // a value that cannot be trusted right now is left out: silent (metric_monitor) or older than an edge outage
+  const why = staleReason(ctx, config.local);
+  const flow = flowNow(byRole, (f) => ctx.valueOf(f)?.value, unitOf, w.layout.invert || {}, why);
   const { left, right } = flowRows(byRole, flow);
   const any = Object.values(byRole).some((l) => l.length);
   if (!any) return <div className="muted small">Inga funktioner har en roll i energiflödet (dashboard.energy). Öppna widgetens inställningar och välj funktioner.</div>;
@@ -67,14 +87,15 @@ export function EnergyFlowWidget({ w, ctx }) {
   const max = Math.max(0.001, ...[...left, ...right].map((r) => r.kw || 0));
   const into = left.reduce((a, r) => a + (r.kw || 0), 0);
   const known = left.some((r) => r.kw !== null);
-  const ages = Object.values(byRole).flatMap((l) => l.map((f) => ctx.valueOf(f)?.timestamp || 0));
+  const ages = Object.values(byRole).flatMap((l) => l.filter((f) => !why(f)).map((f) => ctx.valueOf(f)?.timestamp || 0));
+  const missing = [...new Set(Object.entries(flow.stale).filter(([, l]) => l.length).map(([r]) => ROLES.find((x) => x.id === r)?.label || r))];
   const newest = ages.length ? Math.max(...ages) : 0;
   const soc = flow.soc;
 
   return (
     <div className={`w-flow${narrow ? ' narrow' : ''}`} ref={box}>
       <div className="flow-area">
-        <Rows rows={left} />
+        <Rows rows={left} why={why} />
         <Lines rows={left} height={height} width={curve} toHub max={max} />
         <div className="flow-hub">
           <span className="small muted">Fastigheten</span>
@@ -82,9 +103,10 @@ export function EnergyFlowWidget({ w, ctx }) {
           <span className="small muted">in</span>
         </div>
         <Lines rows={right} height={height} width={curve} max={max} />
-        <Rows rows={right} />
+        <Rows rows={right} why={why} />
       </div>
       <div className="flow-foot small muted">
+        {missing.length > 0 && <span className="flow-missing">Inget färskt värde: {missing.join(', ')}</span>}
         {flow.selfShare !== null && <span>Egen el just nu: {Math.round(flow.selfShare * 100)} %</span>}
         {soc !== null && <span>Batteri: {Math.round(soc)} %</span>}
         <span>{formatAge(newest || undefined)}</span>

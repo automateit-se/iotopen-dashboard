@@ -93,14 +93,21 @@ export function toKw(unit, value) {
 /**
  * The flow right now. `byRole` from energyFunctions, `read(fn)` the function's latest value, `unitOf(fn)` its unit,
  * `invert` the layout's older roles counted the other way ({ grid: true }); a function's own dashboard.energy_sign
- * goes first. Each role is the sum of its functions, null when it
- * has none or none has a value. Without a load function, the load is worked out: sources + grid - battery.
+ * goes first. `stale(fn)` is a reason (e.g. 'offline') when the function's value cannot be trusted right now: it is
+ * left out and listed in f.stale = { role: [fn, …] }. Each role is the sum of its functions, null when it has none
+ * or none has a fresh value. Without a load function, the load is worked out: sources + grid - battery; it is
+ * f.incomplete when a role it is worked out from has a stale function.
  */
-export function flowNow(byRole, read, unitOf, invert = {}) {
+export function flowNow(byRole, read, unitOf, invert = {}, stale = () => null) {
+  const left = {};
   const sum = (role) => {
     let any = false;
     let s = 0;
     for (const f of byRole[role] || []) {
+      if (stale(f)) {
+        (left[role] ||= []).push(f);
+        continue;
+      }
       const kw = role === 'soc' ? Number(read(f)) : toKw(unitOf(f), read(f));
       if (!Number.isFinite(kw)) continue;
       any = true;
@@ -110,37 +117,42 @@ export function flowNow(byRole, read, unitOf, invert = {}) {
     return s;
   };
   const f = Object.fromEntries(ROLE_IDS.map((r) => [r, sum(r)]));
-  if (byRole.soc?.length > 1 && f.soc !== null) f.soc /= byRole.soc.filter((x) => Number.isFinite(Number(read(x)))).length; // several batteries: the mean
+  const fresh = (r) => (byRole[r] || []).filter((x) => !stale(x));
+  if (fresh('soc').length > 1 && f.soc !== null) f.soc /= fresh('soc').filter((x) => Number.isFinite(Number(read(x)))).length; // several batteries: the mean
+  f.stale = left;
   f.loadMeasured = f.load !== null;
   if (!f.loadMeasured) {
     const known = f.grid !== null || SOURCES.some((r) => f[r] !== null);
     f.load = known ? SOURCES.reduce((a, r) => a + (f[r] || 0), 0) + (f.grid || 0) - (f.battery || 0) : null;
   }
+  f.incomplete = !f.loadMeasured && [...SOURCES, 'grid', 'battery'].some((r) => left[r]);
   const produced = SOURCES.reduce((a, r) => a + Math.max(0, f[r] || 0), 0) + Math.max(0, -(f.battery || 0));
-  // how much of the load is covered without buying: production and battery, at most 100 %
-  f.selfShare = f.load > 0.001 ? Math.max(0, Math.min(1, (f.load - Math.max(0, f.grid || 0)) / f.load)) : null;
+  // how much of the load is covered without buying: production and battery, at most 100 %; not when a part is stale
+  f.selfShare = !f.incomplete && f.load > 0.001 ? Math.max(0, Math.min(1, (f.load - Math.max(0, f.grid || 0)) / f.load)) : null;
   f.produced = produced;
   return f;
 }
 
 /**
- * The rows of the flow: where power comes from (left) and where it goes (right), each { key, label, color, kw }
- * with kw >= 0. The grid and the battery are on both sides (bought / sold, from / to the battery), so the rows stay
+ * The rows of the flow: where power comes from (left) and where it goes (right), each { key, label, color, kw, stale }
+ * with kw >= 0 and stale the functions left out (see flowNow). The grid and the battery are on both sides (bought / sold, from / to the battery), so the rows stay
  * in place while the power changes direction. Only roles in use get rows; the property is always on the right.
  */
 export function flowRows(byRole, f) {
   const R = Object.fromEntries(ROLES.map((r) => [r.id, r]));
   const has = (r) => (byRole[r] || []).length > 0;
   const pos = (v) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.max(0, v));
-  const left = SOURCES.filter(has).map((r) => ({ key: r, label: R[r].label, color: R[r].color, kw: pos(f[r]) }));
-  const right = [{ key: 'load', label: f.loadMeasured ? 'Förbrukning' : 'Förbrukning (beräknad)', color: '', kw: pos(f.load) }];
+  const st = (r) => (f.stale?.[r] || []).slice();
+  const left = SOURCES.filter(has).map((r) => ({ key: r, label: R[r].label, color: R[r].color, kw: pos(f[r]), stale: st(r) }));
+  const loadLabel = f.loadMeasured ? 'Förbrukning' : f.incomplete ? 'Förbrukning (ofullständig)' : 'Förbrukning (beräknad)';
+  const right = [{ key: 'load', label: loadLabel, color: '', kw: pos(f.load), stale: f.loadMeasured ? [] : st('load') }];
   if (has('grid')) {
-    left.push({ key: 'bought', label: 'Köpt', color: R.grid.color, kw: pos(f.grid) });
-    right.push({ key: 'sold', label: 'Sålt', color: R.grid.color, kw: f.grid === null ? null : pos(-f.grid) });
+    left.push({ key: 'bought', label: 'Köpt', color: R.grid.color, kw: pos(f.grid), stale: st('grid') });
+    right.push({ key: 'sold', label: 'Sålt', color: R.grid.color, kw: f.grid === null ? null : pos(-f.grid), stale: st('grid') });
   }
   if (has('battery')) {
-    left.push({ key: 'fromBattery', label: 'Från batteri', color: R.battery.color, kw: f.battery === null ? null : pos(-f.battery) });
-    right.push({ key: 'toBattery', label: 'Till batteri', color: R.battery.color, kw: pos(f.battery) });
+    left.push({ key: 'fromBattery', label: 'Från batteri', color: R.battery.color, kw: f.battery === null ? null : pos(-f.battery), stale: st('battery') });
+    right.push({ key: 'toBattery', label: 'Till batteri', color: R.battery.color, kw: pos(f.battery), stale: st('battery') });
   }
   return { left, right };
 }
