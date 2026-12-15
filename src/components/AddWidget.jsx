@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Modal } from './Modal.jsx';
 import { Icon } from './icons.jsx';
 import { WidgetThumb } from './WidgetThumb.jsx';
-import { candidates, isHidden, fitsType, devName as deviceName, WIDGET_LABEL } from '../lib/dashboard.js';
+import { candidates, isHidden, fitsType, devName as deviceName, WIDGET_LABEL, FITS_TEXT } from '../lib/dashboard.js';
 import { formatValue } from '../lib/format.js';
 import { isMediaDevice } from '../lib/media.js';
 import { isThermostatDevice } from '../lib/thermostat.js';
@@ -144,13 +144,23 @@ export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMq
       </div>
       {type && (
         <p className="muted small add-hint">
-          Visar bara det som kan bli <strong>{WIDGET_LABEL[type].toLowerCase()}</strong>.{' '}
+          {FITS_TEXT[type] ? (
+            <>
+              <strong>{WIDGET_LABEL[type]}</strong>: visar bara {FITS_TEXT[type]}.{' '}
+            </>
+          ) : (
+            <>
+              Visar bara det som kan bli <strong>{WIDGET_LABEL[type].toLowerCase()}</strong>.{' '}
+            </>
+          )}
           <button type="button" className="link-btn small" onClick={() => setType('')}>
             Visa alla
           </button>
         </p>
       )}
-      {!!all.length && !groups.length && <p className="muted">Inget matchar.</p>}
+      {!!all.length && !groups.length && (
+        <p className="muted">{type === 'spotprice' && !q ? 'Installationen har inga funktioner med elpris. Spotpriser kan läggas till med en edge-app som sparar dem i förväg, t.ex. Spot price fetcher.' : 'Inget matchar.'}</p>
+      )}
       {!!groups.length && (
         <>
           <h3>Enheter ({groups.length})</h3>
