@@ -162,3 +162,27 @@ test('formatting', () => {
   assert.equal(formatShare(0.456), '46 %');
   assert.equal(formatHour(new Date(2026, 2, 10, 23).getTime() / 1000), 'tis 10/3 23-00');
 });
+
+test('energy units and suggestions from Solinteg topics', async () => {
+  const { isEnergyUnit, suggestKpi } = await import('../src/lib/kpi.js');
+  assert.equal(isEnergyUnit('kWh'), true);
+  assert.equal(isEnergyUnit('MWh'), true);
+  assert.equal(isEnergyUnit('kW'), false);
+  assert.equal(isEnergyUnit('V'), false);
+  const devices = [{ id: 1, type: 'energy_storage' }, { id: 2, type: 'inverter' }, { id: 3, type: 'inverter' }];
+  const f = (id, dev, topic) => ({ id, meta: { device_id: dev, topic_read: topic } });
+  const fns = [
+    f(10, 1, 'obj/solinteg/plant/grid/bought'),
+    f(11, 1, 'obj/solinteg/plant/grid/sold'),
+    f(12, 1, 'obj/solinteg/plant/pv/energy'),
+    f(13, 1, 'obj/solinteg/plant/production/energy'),
+    f(14, 1, 'obj/solinteg/plant/battery/charged'),
+    f(15, 2, 'obj/solinteg/a/battery/charged'),
+    f(16, 3, 'obj/solinteg/b/battery/charged'),
+    f(17, 2, 'obj/solinteg/a/battery/discharged'),
+    f(18, 3, 'obj/solinteg/b/battery/discharged'),
+    f(19, 1, 'obj/solinteg/plant/grid/voltage'),
+  ];
+  assert.deepEqual(suggestKpi(fns, devices), { bought: [10], sold: [11], produced: [12, 13], charged: [14], discharged: [17, 18] });
+  assert.deepEqual(suggestKpi([], devices), {});
+});

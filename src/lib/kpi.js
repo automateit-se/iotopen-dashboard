@@ -7,18 +7,18 @@
 // battery.capacity_kwh, battery.power_kw, battery.soc_min and battery.soc_max (%), summed over all devices that have
 // battery.capacity_kwh.
 
-import { ENERGY_META } from './energy.js';
+import { ENERGY_META, suggestByTopic } from './energy.js';
 import { periodStart, consumptionPer } from './periods.js';
 
 export const KPI_KEY = 'e:kpi';
 const HOUR = 3600;
 
 export const COUNTERS = [
-  { id: 'bought', label: 'Köpt', help: 'Mätarställning för köpt el från nätet (kWh)' },
-  { id: 'sold', label: 'Sålt', help: 'Mätarställning för såld el till nätet (kWh)' },
-  { id: 'produced', label: 'Producerat', help: 'Mätarställning för egen produktion, t.ex. sol och vind (kWh). Flera summeras' },
-  { id: 'charged', label: 'Laddat', help: 'Mätarställning för energi in i batteriet (kWh)' },
-  { id: 'discharged', label: 'Urladdat', help: 'Mätarställning för energi ut ur batteriet (kWh)' },
+  { id: 'bought', label: 'Köpt från nätet', help: 'Mätarställning i kWh för el köpt från nätet, t.ex. Köpt el (grid/bought)' },
+  { id: 'sold', label: 'Sålt till nätet', help: 'Mätarställning i kWh för el såld till nätet, t.ex. Såld el (grid/sold)' },
+  { id: 'produced', label: 'Egen produktion', help: 'Mätarställning i kWh för egen produktion, t.ex. Solproduktion (pv/energy) och Total produktion (production/energy). Flera summeras' },
+  { id: 'charged', label: 'Laddat in i batteriet', help: 'Mätarställning i kWh för energi in i batteriet, t.ex. Laddat i batterierna (battery/charged). Välj anläggningens, inte varje växelriktares, annars räknas batteriet dubbelt' },
+  { id: 'discharged', label: 'Urladdat ur batteriet', help: 'Mätarställning i kWh för energi ut ur batteriet, t.ex. Urladdat ur batterierna (battery/discharged)' },
 ];
 export const COUNTER_IDS = COUNTERS.map((c) => c.id);
 
@@ -48,6 +48,15 @@ export function toKwh(unit, value) {
   if (/^wh/i.test(u)) return n / 1000;
   return n;
 }
+
+/** Whether a unit is energy (Wh, kWh, MWh). */
+export const isEnergyUnit = (unit) => /^[kKmM]?Wh$/.test(String(unit || '').trim());
+
+// Topics of the Solinteg integration (obj/solinteg/<plant>/…), for "Föreslå".
+export const KPI_TOPICS = { bought: ['/grid/bought'], sold: ['/grid/sold'], produced: ['/pv/energy', '/production/energy'], charged: ['/battery/charged'], discharged: ['/battery/discharged'] };
+
+/** Suggested meters per role ({ role: [function id, …] }), the plant's rather than each inverter's. */
+export const suggestKpi = (functions, devices) => suggestByTopic(functions, devices, KPI_TOPICS);
 
 /** The spot price function: the chosen one (layout "spot"), else the first of type "spot price". */
 export function spotFunction(functions, id) {

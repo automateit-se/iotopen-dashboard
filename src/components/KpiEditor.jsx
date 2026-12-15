@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal, Field, errText } from './Modal.jsx';
-import { DEFAULT_LAYOUT, WIDTH_OPTIONS, heightOptions, fnName, devName, isDiscrete } from '../lib/dashboard.js';
-import { COUNTERS, KPI_PERIODS, BATTERY_META, counterOf, spotFunction, batteries, formatEnergy, formatKw } from '../lib/kpi.js';
+import { DEFAULT_LAYOUT, WIDTH_OPTIONS, heightOptions, fnName, devName, isDiscrete, unitOf } from '../lib/dashboard.js';
+import { COUNTERS, KPI_PERIODS, BATTERY_META, counterOf, spotFunction, batteries, formatEnergy, formatKw, isEnergyUnit, suggestKpi } from '../lib/kpi.js';
 
 /**
  * Creates or edits the key figures (Nyckeltal energi). A meter's part is its metadata dashboard.energy = bought, sold,
@@ -19,6 +19,8 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
   const [label, setLabel] = useState(base.label || '');
   const [w, setW] = useState(base.w);
   const [h, setH] = useState(base.h);
+  const [all, setAll] = useState(false);
+  const [hint, setHint] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -28,11 +30,21 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
     return d ? `${devName(d)} · ${fnName(f)}` : fnName(f);
   };
   const byId = new Map(fns.map((f) => [String(f.id), f]));
-  const options = fns.filter((f) => !isDiscrete(f)).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'sv'));
+  const analog = fns.filter((f) => !isDiscrete(f)).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'sv'));
+  // meter readings in Wh, kWh or MWh; prices per kWh (all analog functions with "Visa alla funktioner")
+  const options = all ? analog : analog.filter((f) => isEnergyUnit(unitOf(f)));
+  const priceOptions = all ? analog : analog.filter((f) => /\/\s*kwh$/i.test(unitOf(f)) || String(f.type || '').toLowerCase().startsWith('spot price'));
   const autoSpot = spotFunction(fns);
   const bat = batteries(raw?.devices);
 
   const add = (role, id) => id && setPick((p) => ({ ...p, [role]: p[role].includes(id) ? p[role] : [...p[role], id] }));
+  const suggest = () => {
+    const found = suggestKpi(fns, raw?.devices);
+    const roles = Object.keys(found);
+    if (!roles.length) return setHint('Hittade inga kända mätarställningar (t.ex. från Solinteg). Välj dem i listorna.');
+    setPick((p) => ({ ...p, ...Object.fromEntries(roles.map((r) => [r, found[r].map(String)])) }));
+    setHint(`Föreslog ${roles.map((r) => COUNTERS.find((c) => c.id === r).label.toLowerCase()).join(', ')}. Kontrollera och spara.`);
+  };
   const drop = (role, id) => setPick((p) => ({ ...p, [role]: p[role].filter((x) => x !== id) }));
 
   const save = async () => {
@@ -85,8 +97,17 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
       }
     >
       <p className="muted small">
-        Energi, effekttoppar, kostnad till spotpris och batteriets nyckeltal per dag, vecka, månad eller år, räknat på mätarställningar (kWh). Valet sparas som <code>dashboard.energy</code> på funktionen. Flera funktioner med samma roll summeras.
+        Energi, effekttoppar, kostnad till spotpris och batteriets nyckeltal per dag, vecka, månad eller år. Välj <strong>mätarställningar</strong>: värden i kWh som hela tiden ökar, inte effekt. Valet sparas som <code>dashboard.energy</code> på funktionen. Flera funktioner med samma roll summeras.
       </p>
+      <div className="row gap kpi-tools">
+        <button type="button" className="btn" onClick={suggest} title="Fyller i rollerna från kända topics, t.ex. Solinteg-integrationens (anläggningens mätare, inte varje växelriktares)">
+          Föreslå
+        </button>
+        <label className="check small" title="Även funktioner utan enheten Wh, kWh eller MWh">
+          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Visa alla funktioner
+        </label>
+      </div>
+      {hint && <p className="small muted">{hint}</p>}
       {COUNTERS.map((c) => (
         <Field key={c.id} label={c.label} help={`${c.help}.`}>
           {pick[c.id].length > 0 && (
@@ -102,7 +123,7 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
             </div>
           )}
           <select value="" onChange={(e) => add(c.id, e.target.value)}>
-            <option value="">{pick[c.id].length ? 'Lägg till en till…' : 'Finns inte'}</option>
+            <option value="">{pick[c.id].length ? 'Lägg till en till…' : options.length ? 'Finns inte' : 'Inga funktioner i kWh (se Visa alla funktioner)'}</option>
             {options
               .filter((o) => !pick[c.id].includes(String(o.id)))
               .map((o) => (
@@ -116,11 +137,12 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
       <Field label="Spotpris" help="Priset per timme som köpt och såld energi räknas med (utan avgifter, skatt och moms).">
         <select value={spot} onChange={(e) => setSpot(e.target.value)}>
           <option value="">{autoSpot ? `Automatiskt: ${nameOf(autoSpot)}` : 'Automatiskt (ingen funktion av typen spot price)'}</option>
-          {options.map((o) => (
+          {priceOptions.map((o) => (
             <option key={o.id} value={String(o.id)}>
               {nameOf(o)}
             </option>
           ))}
+          {spot !== '' && !priceOptions.some((o) => String(o.id) === spot) && byId.get(spot) && <option value={spot}>{nameOf(byId.get(spot))}</option>}
         </select>
       </Field>
       <Field label="Batteri" help={`Batteriets storlek läggs som metadata på batteriets enhet (eller på varje växelriktare) i Lynx: ${BATTERY_META.capacity}, ${BATTERY_META.power}, ${BATTERY_META.min} och ${BATTERY_META.max} (%). Alla enheter med ${BATTERY_META.capacity} summeras.`}>

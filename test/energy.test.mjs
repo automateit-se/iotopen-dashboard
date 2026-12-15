@@ -87,3 +87,18 @@ test('widths and texts', () => {
   assert.equal(formatPower(1500), '1,5 MW');
   assert.equal(formatPower(null), '–');
 });
+
+test('power units and the flow suggestion', async () => {
+  const { isPowerUnit, fitsRole, suggestFlow } = await import('../src/lib/energy.js');
+  assert.equal(isPowerUnit('kW'), true);
+  assert.equal(isPowerUnit('W'), true);
+  assert.equal(isPowerUnit('kWh'), false);
+  assert.equal(fitsRole('soc', '%'), true);
+  assert.equal(fitsRole('soc', 'kW'), false);
+  assert.equal(fitsRole('grid', 'MW'), true);
+  const devices = [{ id: 1, type: 'energy_storage' }, { id: 2, type: 'inverter' }];
+  const f = (id, dev, topic) => ({ id, meta: { device_id: dev, topic_read: topic } });
+  const s = suggestFlow([f(1, 1, 'obj/solinteg/p/grid/power'), f(2, 1, 'obj/solinteg/p/battery/power'), f(3, 2, 'obj/solinteg/i/battery/power'), f(4, 1, 'obj/solinteg/p/battery/soc'), f(5, 9, 'obj/x/pv/power')], devices);
+  assert.deepEqual(s.pick, { solar: 5, grid: 1, battery: 2, soc: 4 });
+  assert.deepEqual(s.invert, { grid: true, battery: true });
+});

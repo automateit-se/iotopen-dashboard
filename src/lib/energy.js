@@ -35,6 +35,48 @@ export function energyFunctions(functions, isHidden = () => false) {
   return out;
 }
 
+/** Whether a unit is power (W, kW, MW). */
+export const isPowerUnit = (unit) => /^[kKmM]?W$/.test(String(unit || '').trim());
+
+/** Whether a unit fits a role in the energy flow: % for the battery level, power for the rest. */
+export const fitsRole = (role, unit) => (role === 'soc' ? String(unit || '').trim() === '%' : isPowerUnit(unit));
+
+const topicOf = (fn) => String(fn?.meta?.topic_read || '').trim().replace(/^\d+\//, '');
+
+/**
+ * Suggested functions per role from the ends of their topics: rules = { role: [topic end, …] }. When a role is found
+ * both on a device of type energy_storage (the whole plant) and elsewhere (e.g. each inverter), only the plant's
+ * are suggested, so nothing is counted twice. Returns { role: [function id, …] } for the roles found.
+ */
+export function suggestByTopic(functions, devices, rules) {
+  const devType = new Map((devices || []).map((d) => [String(d.id), String(d.type || '').trim().toLowerCase()]));
+  const out = {};
+  for (const [role, ends] of Object.entries(rules)) {
+    const hits = (functions || []).filter((f) => ends.some((e) => topicOf(f).endsWith(e)));
+    const plant = hits.filter((f) => devType.get(String(f.meta?.device_id)) === 'energy_storage');
+    const list = plant.length ? plant : hits;
+    if (list.length) out[role] = list.map((f) => f.id);
+  }
+  return out;
+}
+
+// Topics of the Solinteg integration (obj/solinteg/<plant>/…). Solinteg counts the grid as plus when selling and the
+// battery as plus when discharging, the other way round from the energy flow, so those get "invert".
+export const FLOW_TOPICS = { solar: ['/pv/power'], grid: ['/grid/power'], battery: ['/battery/power'], soc: ['/battery/soc'] };
+
+/** The energy flow's suggestion: { pick: { role: function id }, invert: { role: true } }. */
+export function suggestFlow(functions, devices) {
+  const found = suggestByTopic(functions, devices, FLOW_TOPICS);
+  const byId = new Map((functions || []).map((f) => [f.id, f]));
+  const pick = {};
+  const invert = {};
+  for (const [role, ids] of Object.entries(found)) {
+    pick[role] = ids[0];
+    if ((role === 'grid' || role === 'battery') && /^obj\/solinteg\//.test(topicOf(byId.get(ids[0])))) invert[role] = true;
+  }
+  return { pick, invert };
+}
+
 /** A power value in kW, from the function's unit (W, kW or MW; no unit = kW). */
 export function toKw(unit, value) {
   const n = Number(value);
