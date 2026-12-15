@@ -71,3 +71,24 @@ test('the card leaves out the device name the functions start with', () => {
   };
   assert.deepEqual(deviceRows(9, raw, () => undefined).map((r) => r.name), ['Avfuktare', 'Avfuktaren', 'Electric consumption [kWh]', 'Power']);
 });
+
+test('markers on top of each other form one stack, the others stay alone', async () => {
+  const { stacksOf } = await import('../src/lib/tracker.js');
+  const s = stacksOf([
+    { key: 'a', x: 100, y: 100 },
+    { key: 'b', x: 300, y: 300 },
+    { key: 'c', x: 108, y: 104 },
+    { key: 'd', x: 118, y: 104 }, // near c, not a: still the same stack
+  ]);
+  assert.deepEqual(s.get('a'), ['a', 'c', 'd']);
+  assert.deepEqual(s.get('d'), ['a', 'c', 'd']);
+  assert.deepEqual(s.get('b'), ['b']);
+  assert.equal(stacksOf([]).size, 0);
+});
+
+test('a stack lists moving things first, newest first, then fixed places by name', async () => {
+  const { stackOrder } = await import('../src/lib/tracker.js');
+  const t = (key, name, ts, pin) => ({ key, name, pin, points: [{ lat: 1, lon: 1, ts }] });
+  const order = stackOrder([t('p2', 'Östra kajen', 0, { lat: 1, lon: 1 }), t('m1', 'Bil', 100), t('p1', 'Avfuktare', 0, { lat: 1, lon: 1 }), t('m2', 'Båt', 200)]);
+  assert.deepEqual(order.map((x) => x.key), ['m2', 'm1', 'p1', 'p2']);
+});

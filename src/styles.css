@@ -380,6 +380,13 @@ li.stale .val, .tl-label.stale .tl-now { opacity: 0.45; }
 .map-mark:focus-visible path, .map-mark:focus-visible circle:first-child { stroke: var(--text); }
 .map-card { position: absolute; z-index: 2; padding: 8px 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); cursor: default; user-select: text; pointer-events: auto; }
 .map-card-head { align-items: center; margin-bottom: 2px; }
+.map-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.map-card.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+.map-card-count { margin-bottom: 4px; }
+.map-card-item + .map-card-item { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.map-count { pointer-events: none; }
+.map-count circle { fill: #1d2733; stroke: #fff; stroke-width: 1.5; }
+.map-count text { fill: #fff; font-size: 10px; font-weight: 700; }
 .map-card-rows { margin: 6px 0 0; display: grid; gap: 2px; }
 .map-card-rows div { display: flex; gap: 10px; justify-content: space-between; min-width: 0; }
 /* a long name gives way (…), the value never does */
