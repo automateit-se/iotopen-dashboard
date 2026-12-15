@@ -56,3 +56,34 @@ export function deviceRows(devId, raw, valueOf, max = 8) {
     });
 }
 
+
+/**
+ * Markers that lie on top of each other on screen: marks within `r` px of each other (and so on, transitively) form
+ * one stack. `marks` are `{ key, x, y }` in drawing order; returns a Map from each key to its stack's keys, in
+ * drawing order (the last one is drawn on top). A mark on its own is a stack of one.
+ */
+export function stacksOf(marks, r = 12) {
+  const parent = marks.map((_, i) => i);
+  const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  for (let i = 0; i < marks.length; i++)
+    for (let j = i + 1; j < marks.length; j++)
+      if (Math.hypot(marks[i].x - marks[j].x, marks[i].y - marks[j].y) <= r) parent[root(j)] = root(i);
+  const groups = new Map();
+  marks.forEach((m, i) => {
+    const g = root(i);
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(m.key);
+  });
+  const out = new Map();
+  for (const keys of groups.values()) for (const k of keys) out.set(k, keys);
+  return out;
+}
+
+/**
+ * The order of a stack on the card: moving things first (newest position first), then fixed places by name.
+ * `tracks` are the map's tracks ({ key, name, pin, points }).
+ */
+export function stackOrder(tracks) {
+  const last = (t) => t.points?.[t.points.length - 1]?.ts || 0;
+  return [...tracks].sort((a, b) => !!a.pin - !!b.pin || (a.pin ? a.name.localeCompare(b.name, 'sv') : last(b) - last(a)));
+}

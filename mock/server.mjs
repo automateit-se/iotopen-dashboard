@@ -199,6 +199,11 @@ function signal(iid, topic, gen) {
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/charger/1/energy', value: 123456.78, msg: '', timestamp: now() - 120 });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/charger/1/power', value: 10.8, msg: '', timestamp: now() - 120 });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/charger/1/state', value: 1, msg: '', timestamp: now() - 900 });
+  // two more places on the charger's spot: one card lists all three, the top pin shows "3"
+  const quayMeter = dev(iid, 'meter', 'Elmätare kajen', { latitude: '59.3245', longitude: '18.0712', 'dashboard.tracker': 'Fordon' });
+  fn(iid, quayMeter, 'energy', 'Elmätare kajen Energi', 'obj/meter/1/energy', { format: '%.1f kWh', unit: 'kWh' });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/meter/1/energy', value: 5012.4, msg: '', timestamp: now() - 60 });
+  dev(iid, 'gate', 'Grind kajen', { latitude: '59.32451', longitude: '18.07121', 'dashboard.tracker': 'Fordon' });
   dev(iid, 'weather', 'Väderstation', { lat: '59,3402', lon: '18,0500' }); // not on a map yet: the editor offers it
   const boat = dev(iid, 'boat', 'Arbetsbåt');
   fn(iid, boat, 'geohash', 'Arbetsbåt position', 'obj/gps/2/geohash', { 'dashboard.tracker': 'Fordon' });

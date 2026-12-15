@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { config } from '../../api/config.js';
 import { loadRecent } from '../../lib/history.js';
 import { safeColor, SERIES_COLORS, SERIES_COLORS_DARK } from '../../lib/dashboard.js';
-import { deviceRows, tracksOf } from '../../lib/tracker.js';
+import { deviceRows, stackOrder, stacksOf, tracksOf } from '../../lib/tracker.js';
 import { pairPositions, geohashPositions, project, unproject, fitZoom, centreOf, TILE } from '../../lib/geo.js';
 import { useDark } from './MultiChart.jsx';
 import { fmtWhen, RangePicker, useTimeWindow } from './RangePicker.jsx';
@@ -147,6 +147,9 @@ export function useSize() {
 
 const tileUrl = (z, x, y) => String(config.mapTiles || '').replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
+// a card with more below than it shows fades out at the bottom, so it reads as one to scroll
+const moreBelow = (el) => el?.classList.toggle('more', el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+
 /**
  * A small slippy map: map tiles (config.mapTiles) with the tracks on top as SVG. Fits all positions until
  * the viewer drags or zooms; "Visa allt" goes back to that.
@@ -198,6 +201,11 @@ function MapView({ tracks, fade, info }) {
     const w = project(p.lat, p.lon, v.z);
     return [w.x - v.cx + width / 2, w.y - v.cy + height / 2];
   };
+  // markers on (about) the same spot at this zoom: one card for all of them, a count on the top one
+  const stacks = v ? stacksOf(tracks.filter((t) => t.points.length).map((t) => {
+    const [x, y] = xy(t.points[t.points.length - 1]);
+    return { key: t.key, x, y };
+  })) : new Map();
 
   return (
     <div
@@ -246,7 +254,7 @@ function MapView({ tracks, fade, info }) {
                   data-key={t.key}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${t.name}, visa mer`}
+                  aria-label={(stacks.get(t.key)?.length || 1) > 1 ? `${t.name} och ${stacks.get(t.key).length - 1} till på samma plats, visa mer` : `${t.name}, visa mer`}
                   onPointerEnter={(e) => e.pointerType === 'mouse' && setHover((h) => (h?.kept ? h : { key: t.key }))}
                   onPointerLeave={(e) => e.pointerType === 'mouse' && setHover((h) => (h?.kept ? h : null))}
                   onFocus={() => setHover({ key: t.key, kept: true })}
@@ -263,6 +271,21 @@ function MapView({ tracks, fade, info }) {
                   )}
                   {/* a larger target for the pointer than the marker itself */}
                   <circle cx={pts[n - 1][0]} cy={pts[n - 1][1] - (t.pin ? 12 : 0)} r="14" fill="transparent" />
+                  {(() => {
+                    // the top marker of a stack shows how many lie on that spot
+                    const st = stacks.get(t.key);
+                    if (!st || st.length < 2 || st[st.length - 1] !== t.key) return null;
+                    const bx = pts[n - 1][0] + 9;
+                    const by = pts[n - 1][1] - (t.pin ? 26 : 9);
+                    return (
+                      <g className="map-count" aria-hidden="true">
+                        <circle cx={bx} cy={by} r="8" />
+                        <text x={bx} y={by} textAnchor="middle" dominantBaseline="central">
+                          {st.length}
+                        </text>
+                      </g>
+                    );
+                  })()}
                 </g>
               </g>
             );
@@ -270,35 +293,52 @@ function MapView({ tracks, fade, info }) {
         </svg>
       )}
       {v && hover && (() => {
-        const t = tracks.find((x) => x.key === hover.key);
-        if (!t) return null;
-        const p = t.points[t.points.length - 1];
-        const [x, y] = xy(p);
-        const rows = info?.(t)?.rows || [];
+        const keys = stacks.get(hover.key) || [hover.key];
+        const group = stackOrder(keys.map((k) => tracks.find((x) => x.key === k)).filter(Boolean));
+        const top = tracks.find((x) => x.key === keys[keys.length - 1]);
+        if (!top || !group.length) return null;
+        const [x, y] = xy(top.points[top.points.length - 1]);
         const cardW = Math.min(300, width - 12);
         const left = Math.max(6, Math.min(width - cardW - 6, x - cardW / 2));
-        // above the marker when there is room, else below it
+        // above the marker when there is room, else below it; a long stack scrolls within the room there is
         const above = y > height / 2;
-        const tip = t.pin ? 34 : 14;
+        const tip = top.pin ? 34 : 14;
+        const room = Math.max(80, (above ? y - tip : height - y - 14) - 6);
         return (
-          <div className="map-card small" style={{ left, width: cardW, ...(above ? { bottom: height - y + tip } : { top: y + 14 }) }} role="dialog" aria-label={t.name}>
-            <div className="row gap map-card-head">
-              <span className="swatch-dot" style={{ background: t.color }} />
-              <strong className="grow">{t.name}</strong>
-            </div>
-            <div className="muted">
-              {t.pin ? 'Fast position' : fmtWhen(p.ts, Date.now() / 1000 - p.ts + 1)} · {p.lat.toFixed(5)}, {p.lon.toFixed(5)}
-            </div>
-            {rows.length > 0 && (
-              <dl className="map-card-rows">
-                {rows.map((r) => (
-                  <div key={r.id}>
-                    <dt title={r.name}>{r.name}</dt>
-                    <dd>{r.text}</dd>
+          <div
+            className="map-card small"
+            style={{ left, width: cardW, maxHeight: room, ...(above ? { bottom: height - y + tip } : { top: y + 14 }) }}
+            role="dialog"
+            aria-label={group.map((t) => t.name).join(', ')}
+            ref={moreBelow}
+            onScroll={(e) => moreBelow(e.currentTarget)}
+          >
+            {group.length > 1 && <div className="muted map-card-count">{group.length} på samma plats</div>}
+            {group.map((t) => {
+              const p = t.points[t.points.length - 1];
+              const rows = info?.(t)?.rows || [];
+              return (
+                <section key={t.key} className="map-card-item">
+                  <div className="row gap map-card-head">
+                    <span className="swatch-dot" style={{ background: t.color }} />
+                    <strong className="grow">{t.name}</strong>
                   </div>
-                ))}
-              </dl>
-            )}
+                  <div className="muted">
+                    {t.pin ? 'Fast position' : fmtWhen(p.ts, Date.now() / 1000 - p.ts + 1)} · {p.lat.toFixed(5)}, {p.lon.toFixed(5)}
+                  </div>
+                  {rows.length > 0 && (
+                    <dl className="map-card-rows">
+                      {rows.map((r) => (
+                        <div key={r.id}>
+                          <dt title={r.name}>{r.name}</dt>
+                          <dd>{r.text}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </section>
+              );
+            })}
           </div>
         );
       })()}
