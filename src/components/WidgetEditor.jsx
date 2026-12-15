@@ -20,6 +20,7 @@ import { FunctionLimits, LimitsEditor } from './LimitsEditor.jsx';
 import { changedLimits, limitsOrder } from '../lib/limitsForm.js';
 import { ColorPicker, SeriesColor } from './ColorPicker.jsx';
 import { PERIODS, MODES } from './widgets/Consumption.jsx';
+import { SPOT_DEFAULTS, SPOT_BLOCKS } from './widgets/SpotPrice.jsx';
 import { SUMMARY_PERIODS, summaryPeriods } from '../lib/periods.js';
 
 /** state_<key> name for a new row: from the text (a-z, 0-9, _), else the value; unique among the rows. */
@@ -129,6 +130,13 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
   const [hours, setHours] = useState(base.hours ?? 24);
   const [aggr, setAggr] = useState(base.aggr || 'avg');
   const [style, setStyle] = useState(chartStyle(base));
+  // spot price: the cheapest stretch, öre or kr, surcharge and VAT, quarters or hours
+  const spot = { ...SPOT_DEFAULTS, ...(layoutEntry || {}) };
+  const [block, setBlock] = useState(Number(spot.block));
+  const [priceUnit, setPriceUnit] = useState(spot.unit === 'kr' ? 'kr' : 'ore');
+  const [extraCost, setExtraCost] = useState(spot.extra ? String(spot.extra) : '');
+  const [vat, setVat] = useState(!!spot.vat);
+  const [perHour, setPerHour] = useState(!!spot.hourly);
   // heat map: the function with the area's shape, an image under the grid and how much of it shows
   const [shape, setShape] = useState(base.shape ? String(base.shape) : '');
   const [hmImage, setHmImage] = useState(type === 'heatmap' ? base.image || '' : '');
@@ -256,6 +264,11 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
         if (bad) throw new Error(`"${bad}" är ingen giltig CSS-färg.`);
         const own = more.length ? Object.fromEntries(ids.filter((id) => series[id]).map((id) => [id, series[id]])) : {};
         Object.assign(params, { period, count: n, mode, more, series: own });
+      }
+      if (type === 'spotprice') {
+        const ex = String(extraCost).trim().replace(',', '.');
+        if (ex !== '' && !(Number(ex) >= 0 && Number(ex) <= 1000)) throw new Error('Påslag: öre per kWh, 0-1000.');
+        Object.assign(params, { block, unit: priceUnit, extra: ex === '' ? 0 : Number(ex), vat, hourly: perHour });
       }
       if (type === 'sum') {
         if (!sumPeriods.length) throw new Error('Välj minst en period.');
@@ -773,6 +786,52 @@ export function WidgetEditor({ kind, obj, raw, widgetType, layoutEntry, isNew, e
               help="Widgetens egna gränsvärden står ovan. De andra funktionerna i diagrammet har sina egna; den värsta statusen gäller för widgeten."
             />
           )}
+        </>
+      )}
+      {type === 'spotprice' && (
+        <>
+          {String(obj.type || '').toLowerCase() !== 'spot price' && <div className="warn-box">Widgeten är gjord för en funktion med elpriser sparade i förväg (typ spot price, t.ex. från edge-appen Spot price fetcher). Värdena läses som kr/kWh.</div>}
+          <div className="row gap">
+            <Field label="Visa billigaste" help="Den billigaste sammanhängande perioden från nu, t.ex. för diskmaskin, bil eller varmvatten.">
+              <select value={block} onChange={(e) => setBlock(Number(e.target.value))}>
+                {SPOT_BLOCKS.map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Visa i">
+              <div className="seg">
+                <button type="button" className={priceUnit === 'ore' ? 'on' : ''} onClick={() => setPriceUnit('ore')}>
+                  öre/kWh
+                </button>
+                <button type="button" className={priceUnit === 'kr' ? 'on' : ''} onClick={() => setPriceUnit('kr')}>
+                  kr/kWh
+                </button>
+              </div>
+            </Field>
+          </div>
+          <div className="row gap">
+            <Field label="Påslag (öre/kWh)" help="Läggs till före moms, t.ex. elhandlarens påslag och energiskatt. Tomt = spotpriset.">
+              <input value={extraCost} onChange={(e) => setExtraCost(e.target.value)} inputMode="decimal" placeholder="0" />
+            </Field>
+            <Field label="Moms">
+              <label className="check">
+                <input type="checkbox" checked={vat} onChange={(e) => setVat(e.target.checked)} /> Med 25 % moms
+              </label>
+            </Field>
+          </div>
+          <Field label="Staplar" help="Med kvartspriser: en stapel per kvart, eller medelpriset per timme.">
+            <div className="seg">
+              <button type="button" className={!perHour ? 'on' : ''} onClick={() => setPerHour(false)}>
+                Som priserna
+              </button>
+              <button type="button" className={perHour ? 'on' : ''} onClick={() => setPerHour(true)}>
+                Per timme
+              </button>
+            </div>
+          </Field>
         </>
       )}
       {type === 'sum' && (

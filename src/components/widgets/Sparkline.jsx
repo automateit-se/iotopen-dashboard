@@ -18,10 +18,11 @@ export const periodText = (hours) => (hours < 48 ? `${hours} h` : `${Math.round(
 
 /**
  * The frame of a small graph: three round values up the left side with faint lines across, a few round times
- * along the bottom, and the plot (`children`, drawn in a viewBox 100 × `height` on the axis's scale).
+ * along the bottom (or `xTicks`: [{ ts, label }]), and the plot (`children`, drawn in a viewBox 100 × `height` on the
+ * axis's scale).
  */
-export function MiniChart({ axis, from, to, fmtY, height = 40, children }) {
-  const xt = timeTicks(from, to);
+export function MiniChart({ axis, from, to, fmtY, height = 40, xTicks = null, children }) {
+  const xt = xTicks || timeTicks(from, to);
   const pct = (v) => ((axis.hi - v) / (axis.hi - axis.lo)) * 100;
   const labels = axis.ticks.map(fmtY);
   const width = Math.max(...labels.map((l) => l.length));

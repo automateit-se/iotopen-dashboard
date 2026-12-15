@@ -113,6 +113,13 @@ const DRAW = {
       <rect x="42" y="13" width="16" height="14" rx="3" className="th-off" />
     </>
   ),
+  spotprice: (
+    <>
+      {[3, 2.5, 2, 2.5, 5, 8, 7, 5, 4.5, 5, 7, 9, 10, 8, 6, 4].map((v, i) => (
+        <rect key={i} x={6 + i * 3.3} y={34 - v * 2.6} width="2.6" height={v * 2.6} rx="0.6" className={i < 7 ? 'th-off' : 'th-fill'} />
+      ))}
+    </>
+  ),
   card: (
     <>
       {[10, 20, 30].map((y) => (

@@ -34,6 +34,9 @@
 // Consumption widgets can show more functions in the same diagram: layout "more" = [function id, …] after the
 // widget's own function, "series" = { function id: colour }. Their bars stand side by side per period.
 //
+// The energy flow ("e:flow") is one widget per installation: its functions have dashboard.energy = <role> (solar,
+// wind, backup, grid, battery, soc, load), see lib/energy.js; label, colour and "invert" are in its layout entry.
+//
 // Pages: layout.pages = [{ id, title, icon, theme: { "dashboard.color_*": colour }, background: { … } }]; a widget's
 // layout entry says which page it is on ("page", default the first). No pages = one page without tabs.
 
@@ -44,6 +47,7 @@ import { backgroundFile } from './background.js';
 import { assertStorable } from './metaValue.js';
 import { isMode } from './mode.js';
 import { LayoutConflict } from './layoutStore.js';
+import { roleOf } from './energy.js';
 
 /** A colour from metadata or the layout file, or '' – anything that is not a valid CSS colour is ignored. */
 export const safeColor = (v) => {
@@ -166,6 +170,7 @@ export const FUNCTION_WIDGETS = [
   { id: 'button', label: 'Tryckknapp', help: 'Fjädrande knapp, t.ex. dörrklocka: skickar ett värde när den trycks ned och (valfritt) ett när den släpps.' },
   { id: 'mode', label: 'Läge', help: 'Installationens läge från appen Läge (Hemma, Borta, Semester …): en knapp per läge, det aktuella markerat. Byter läge via topic_write.' },
   { id: 'heatmap', label: 'Värmekarta', help: 'Hur mycket varje ruta av en yta har använts under vald period, t.ex. vistelsetid per ruta på ett golv, en plan eller ett torg. Funktionens meddelanden innehåller rutorna; en annan funktion beskriver ytan (rutnät, rutstorlek, zoner). Passar data från t.ex. radar, lidar eller kamera.' },
+  { id: 'spotprice', label: 'Elpris', help: 'Spotpriset idag och imorgon per kvart eller timme, lägre / normalt / högre pris och de billigaste timmarna framåt. För en funktion med priserna sparade i förväg, t.ex. från edge-appen Spot price fetcher (typ spot price).' },
   { id: 'schedule', label: 'Schema', help: 'Veckoschema: vilka dagar och tider funktionen får vilket värde, och nästa ändring. Kräver edge-appen Schemaläggare på installationens gateway: den kör schemat i lokal tid och även utan internet.' },
 ];
 export const DEVICE_WIDGETS = [
@@ -173,7 +178,7 @@ export const DEVICE_WIDGETS = [
   { id: 'media', label: 'Media', help: 'Mediaspelare: aktuell låt, status, spela/pausa, volym, mute och på/av från enhetens funktioner (…/playing, …/volume, …/mute, …/state, …/power).' },
   { id: 'thermostat', label: 'Termostat', help: 'Termostat: aktuell temperatur, börvärde med − / +, läge och drift från enhetens funktioner (…/current, …/target, …/mode, …/action).' },
 ];
-export const WIDGET_LABEL = { ...Object.fromEntries([...FUNCTION_WIDGETS, ...DEVICE_WIDGETS].map((w) => [w.id, w.label])), timeline: 'Tidslinje', multichart: 'Graf (flera)', tracker: 'Karta (Tracker)', www: 'Länkknapp (www)', mqtt: 'MQTT', text: 'Text', image: 'Bild', missing: 'Saknas' };
+export const WIDGET_LABEL = { ...Object.fromEntries([...FUNCTION_WIDGETS, ...DEVICE_WIDGETS].map((w) => [w.id, w.label])), timeline: 'Tidslinje', multichart: 'Graf (flera)', tracker: 'Karta (Tracker)', energyflow: 'Energiflöde', www: 'Länkknapp (www)', mqtt: 'MQTT', text: 'Text', image: 'Bild', missing: 'Saknas' };
 
 /** Widget types that can be half a row high, e.g. a banner across the top of the dashboard. */
 export const HALF_HEIGHT_TYPES = ['value', 'status', 'switch', 'button', 'mode', 'www', 'mqtt', 'text'];
@@ -194,6 +199,7 @@ export function fitsType(type, kind, obj) {
   if (type === 'schedule') return !!writeTopic(obj);
   if (type === 'status') return isDiscrete(obj);
   if (type === 'consumption' || type === 'sum') return !isDiscrete(obj);
+  if (type === 'spotprice') return !isDiscrete(obj);
   return true;
 }
 
@@ -225,6 +231,8 @@ export const DEFAULT_LAYOUT = {
   tracker: { w: 4, h: 3, hours: 24, points: 200, pair: 5, fade: true },
   consumption: { w: 4, h: 2, period: 'day', count: 7, mode: 'counter' },
   sum: { w: 4, h: 1, periods: ['month', 'week', 'today'], mode: 'counter' },
+  spotprice: { w: 4, h: 2 },
+  energyflow: { w: 4, h: 3 },
 };
 
 /** Series colours for multi-line graphs: profile colours first, then distinct hues. */
@@ -300,6 +308,7 @@ export function onOffTopics(fn) {
 export function suggestType(kind, obj) {
   if (kind === 'device') return 'card';
   if (isMode(obj) && writeTopic(obj)) return 'mode';
+  if (String(obj?.type || '').toLowerCase() === 'spot price') return 'spotprice';
   if (writeTopic(obj)) return isBinary(obj) ? 'switch' : 'number';
   if (isBinary(obj)) return 'status';
   return 'value';
@@ -371,6 +380,23 @@ export function buildWidgets(raw, layout) {
         hidden: [...fns, ...devs].every(isHidden),
       });
     }
+  }
+  // the energy flow: one per installation, from the functions' dashboard.energy roles
+  const energy = raw.functions.filter((f) => roleOf(f));
+  if (energy.length) {
+    const l = layout.widgets?.[ENERGY_KEY] || {};
+    out.push({
+      key: ENERGY_KEY,
+      kind: 'energy',
+      type: 'energyflow',
+      name: String(l.label || '').trim() || 'Energiflöde',
+      functions: energy.filter((f) => !isHidden(f)),
+      hiddenFunctions: energy.filter(isHidden),
+      color: safeColor(l.color),
+      icon: ICON_SET.has(l.icon) ? l.icon : 'bolt',
+      layout: { ...DEFAULT_LAYOUT.energyflow, ...l },
+      hidden: energy.every(isHidden),
+    });
   }
   // extra widgets: only in the layout file, pointing at a function or device
   const fnById = new Map(raw.functions.map((f) => [String(f.id), f]));
@@ -461,6 +487,8 @@ export function buildWidgets(raw, layout) {
   // explicit order from the layout file first, then the rest by name
   return out.sort((a, b) => (a.layout.order ?? 1e9) - (b.layout.order ?? 1e9) || a.name.localeCompare(b.name, 'sv'));
 }
+
+export const ENERGY_KEY = 'e:flow';
 
 // ---- extra widgets (layout file only) ----------------------------------------------------------------
 export const EXTRA_PREFIX = 'x';
