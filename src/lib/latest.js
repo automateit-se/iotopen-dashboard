@@ -1,4 +1,4 @@
-// The latest value of a topic. An app that imports history (e.g. the Solinteg integration) publishes old values on the
+// The latest value of a topic. An app that imports history publishes old values on the
 // same topics as the live ones, with their own old timestamps; IoT Open stores them in the log, but they are not the
 // latest value. No imports, so it can be tested without a browser.
 

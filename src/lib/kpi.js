@@ -52,10 +52,13 @@ export function toKwh(unit, value) {
 /** Whether a unit is energy (Wh, kWh, MWh). */
 export const isEnergyUnit = (unit) => /^[kKmM]?Wh$/.test(String(unit || '').trim());
 
-// Topics of the Solinteg integration (obj/solinteg/<plant>/…), for "Föreslå".
+/** Whether a function is a meter reading: of type energy, or in Wh, kWh or MWh. */
+export const isMeter = (fn, unit) => String(fn?.type || '').trim().toLowerCase() === 'energy' || isEnergyUnit(unit);
+
+// Common topic ends for the meters' roles, for "Föreslå".
 export const KPI_TOPICS = { bought: ['/grid/bought'], sold: ['/grid/sold'], produced: ['/pv/energy', '/production/energy'], charged: ['/battery/charged'], discharged: ['/battery/discharged'] };
 
-/** Suggested meters per role ({ role: [function id, …] }), the plant's rather than each inverter's. */
+/** Suggested meters per role ({ role: [function id, …] }), the whole plant's (energy_storage) rather than its parts'. */
 export const suggestKpi = (functions, devices) => suggestByTopic(functions, devices, KPI_TOPICS);
 
 /** The spot price function: the chosen one (layout "spot"), else the first of type "spot price". */

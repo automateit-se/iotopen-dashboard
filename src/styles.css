@@ -1004,3 +1004,5 @@ textarea { resize: vertical; min-height: 80px; }
 .kpi-chip .link-btn { font-size: 16px; line-height: 1; padding: 0 4px; }
 .kpi-bat { margin: 0; padding-left: 18px; }
 .kpi-tools { align-items: center; margin-bottom: 4px; }
+.energy-picked { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.energy-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

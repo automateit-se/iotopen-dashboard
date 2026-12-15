@@ -3,9 +3,12 @@
 // without a browser.
 //
 // Signs: grid positive = bought (import), negative = sold (export); battery positive = charging, negative =
-// discharging. A meter that counts the other way is turned with the widget's "Omvänt tecken" (layout "invert").
+// discharging. A function that counts the other way has dashboard.energy_sign = export_positive (plus = sold or
+// discharged), set by whoever creates it or with "Omvänt tecken" in the editor. Older layouts have "invert" per role.
 
 export const ENERGY_META = 'dashboard.energy';
+export const SIGN_META = 'dashboard.energy_sign';
+export const EXPORT_POSITIVE = 'export_positive';
 
 export const ROLES = [
   { id: 'solar', label: 'Sol', icon: 'sun', color: '#f59e0b', help: 'Effekt från solceller' },
@@ -24,6 +27,16 @@ export const roleOf = (fn) => {
   const r = String(fn?.meta?.[ENERGY_META] || '').trim().toLowerCase();
   return ROLE_IDS.includes(r) ? r : '';
 };
+
+/**
+ * Whether a function of the grid or battery role counts the other way: its dashboard.energy_sign, else the
+ * layout's older "invert" for the role.
+ */
+export function isInverted(fn, role, legacy = {}) {
+  if (!ROLES.find((r) => r.id === role)?.signed) return false;
+  const s = String(fn?.meta?.[SIGN_META] || '').trim().toLowerCase();
+  return s ? s === EXPORT_POSITIVE : !!legacy?.[role];
+}
 
 /** Functions per role (visible ones only when `isHidden` is given). */
 export function energyFunctions(functions, isHidden = () => false) {
@@ -60,22 +73,11 @@ export function suggestByTopic(functions, devices, rules) {
   return out;
 }
 
-// Topics of the Solinteg integration (obj/solinteg/<plant>/…). Solinteg counts the grid as plus when selling and the
-// battery as plus when discharging, the other way round from the energy flow, so those get "invert".
+// Common topic ends for the energy flow's roles, for "Föreslå". The sign comes from each function's metadata.
 export const FLOW_TOPICS = { solar: ['/pv/power'], grid: ['/grid/power'], battery: ['/battery/power'], soc: ['/battery/soc'] };
 
-/** The energy flow's suggestion: { pick: { role: function id }, invert: { role: true } }. */
-export function suggestFlow(functions, devices) {
-  const found = suggestByTopic(functions, devices, FLOW_TOPICS);
-  const byId = new Map((functions || []).map((f) => [f.id, f]));
-  const pick = {};
-  const invert = {};
-  for (const [role, ids] of Object.entries(found)) {
-    pick[role] = ids[0];
-    if ((role === 'grid' || role === 'battery') && /^obj\/solinteg\//.test(topicOf(byId.get(ids[0])))) invert[role] = true;
-  }
-  return { pick, invert };
-}
+/** The energy flow's suggestion: { role: [function id, …] }; several are added up (several soc: the mean). */
+export const suggestFlow = (functions, devices) => suggestByTopic(functions, devices, FLOW_TOPICS);
 
 /** A power value in kW, from the function's unit (W, kW or MW; no unit = kW). */
 export function toKw(unit, value) {
@@ -90,7 +92,8 @@ export function toKw(unit, value) {
 
 /**
  * The flow right now. `byRole` from energyFunctions, `read(fn)` the function's latest value, `unitOf(fn)` its unit,
- * `invert` the roles counted the other way ({ grid: true }). Each role is the sum of its functions, null when it
+ * `invert` the layout's older roles counted the other way ({ grid: true }); a function's own dashboard.energy_sign
+ * goes first. Each role is the sum of its functions, null when it
  * has none or none has a value. Without a load function, the load is worked out: sources + grid - battery.
  */
 export function flowNow(byRole, read, unitOf, invert = {}) {
@@ -101,10 +104,10 @@ export function flowNow(byRole, read, unitOf, invert = {}) {
       const kw = role === 'soc' ? Number(read(f)) : toKw(unitOf(f), read(f));
       if (!Number.isFinite(kw)) continue;
       any = true;
-      s += kw;
+      s += isInverted(f, role, invert) ? -kw : kw;
     }
     if (!any) return null;
-    return invert[role] && role !== 'soc' ? -s : s;
+    return s;
   };
   const f = Object.fromEntries(ROLE_IDS.map((r) => [r, sum(r)]));
   if (byRole.soc?.length > 1 && f.soc !== null) f.soc /= byRole.soc.filter((x) => Number.isFinite(Number(read(x)))).length; // several batteries: the mean
