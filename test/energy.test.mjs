@@ -98,7 +98,22 @@ test('power units and the flow suggestion', async () => {
   assert.equal(fitsRole('grid', 'MW'), true);
   const devices = [{ id: 1, type: 'energy_storage' }, { id: 2, type: 'inverter' }];
   const f = (id, dev, topic) => ({ id, meta: { device_id: dev, topic_read: topic } });
-  const s = suggestFlow([f(1, 1, 'obj/solinteg/p/grid/power'), f(2, 1, 'obj/solinteg/p/battery/power'), f(3, 2, 'obj/solinteg/i/battery/power'), f(4, 1, 'obj/solinteg/p/battery/soc'), f(5, 9, 'obj/x/pv/power')], devices);
-  assert.deepEqual(s.pick, { solar: 5, grid: 1, battery: 2, soc: 4 });
-  assert.deepEqual(s.invert, { grid: true, battery: true });
+  const s = suggestFlow([f(1, 1, 'obj/site/plant/grid/power'), f(2, 1, 'obj/site/plant/battery/power'), f(3, 2, 'obj/site/inv1/battery/power'), f(4, 1, 'obj/site/plant/battery/soc'), f(5, 9, 'obj/other/a/pv/power'), f(6, 8, 'obj/other/b/pv/power')], devices);
+  // several of a role are all suggested; the whole plant's before its parts'
+  assert.deepEqual(s, { solar: [5, 6], grid: [1], battery: [2], soc: [4] });
+});
+
+test('the sign per function: its metadata before the layout', async () => {
+  const { isInverted } = await import('../src/lib/energy.js');
+  const sign = (id, role, v) => fn(id, role, 'kW', v ? { 'dashboard.energy_sign': v } : {});
+  assert.equal(isInverted(sign(1, 'grid', 'export_positive'), 'grid'), true);
+  assert.equal(isInverted(sign(1, 'grid', 'Export_Positive'), 'grid'), true);
+  assert.equal(isInverted(sign(1, 'grid', ''), 'grid'), false);
+  assert.equal(isInverted(sign(1, 'grid', ''), 'grid', { grid: true }), true); // older layout
+  assert.equal(isInverted(sign(1, 'grid', 'import_positive'), 'grid', { grid: true }), false); // metadata wins
+  assert.equal(isInverted(sign(1, 'solar', 'export_positive'), 'solar'), false); // only grid and battery
+  // two batteries of different makes: one counts discharging as plus
+  const vals = { 1: 2, 2: -3 };
+  const by = energyFunctions([sign(1, 'battery', 'export_positive'), sign(2, 'battery', '')]);
+  assert.equal(flowNow(by, (x) => vals[x.id], unitOf).battery, -5); // both discharging
 });

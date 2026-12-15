@@ -8,7 +8,7 @@ import { InstallationSettings } from '../components/InstallationSettings.jsx';
 import { TimelineEditor } from '../components/TimelineEditor.jsx';
 import { EnergyEditor } from '../components/EnergyEditor.jsx';
 import { KpiEditor } from '../components/KpiEditor.jsx';
-import { ENERGY_META, roleOf } from '../lib/energy.js';
+import { ENERGY_META, SIGN_META, roleOf } from '../lib/energy.js';
 import { counterOf, KPI_KEY } from '../lib/kpi.js';
 import { LinkEditor } from '../components/LinkEditor.jsx';
 import { MqttEditor } from '../components/MqttEditor.jsx';
@@ -268,14 +268,21 @@ export default function Dashboard({ iid, pageId = '' }) {
   };
 
   /**
-   * The energy flow: roles = { function id: role } as dashboard.energy on each function (others lose theirs);
-   * label, colour, size and "invert" under "e:flow" in the layout.
+   * The energy flow: roles = { function id: role } as dashboard.energy on each function (others lose theirs and
+   * their sign); signs = { function id: 'export_positive' or '' } as dashboard.energy_sign on the grid and battery
+   * functions; label, colour and size under "e:flow" in the layout.
    */
-  const onSaveEnergy = async (roles, params) => {
+  const onSaveEnergy = async (roles, signs, params) => {
     for (const f of raw.functions) {
+      const id = String(f.id);
       const cur = String(f.meta?.[ENERGY_META] || '');
-      const next = roles[String(f.id)] || (roleOf(f) ? '' : cur);
-      if (next !== cur) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: next });
+      const next = roles[id] || (roleOf(f) ? '' : cur);
+      const curSign = String(f.meta?.[SIGN_META] || '');
+      const nextSign = roles[id] ? (signs[id] ?? '') : roleOf(f) ? '' : curSign;
+      const change = {};
+      if (next !== cur) change[ENERGY_META] = next;
+      if (nextSign !== curSign) change[SIGN_META] = nextSign;
+      if (Object.keys(change).length) await writeObjectMeta(iid, 'function', f, change);
     }
     await editLayout((cur) => {
       const all = { ...cur.widgets };
@@ -289,7 +296,7 @@ export default function Dashboard({ iid, pageId = '' }) {
   };
 
   const onRemoveEnergy = async () => {
-    for (const f of raw.functions) if (roleOf(f)) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: '' });
+    for (const f of raw.functions) if (roleOf(f)) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: '', ...(f.meta?.[SIGN_META] ? { [SIGN_META]: '' } : {}) });
     await editLayout((cur) => {
       const all = { ...cur.widgets };
       delete all[ENERGY_KEY];

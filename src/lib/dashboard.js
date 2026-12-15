@@ -35,7 +35,8 @@
 // widget's own function, "series" = { function id: colour }. Their bars stand side by side per period.
 //
 // The energy flow ("e:flow") is one widget per installation: its functions have dashboard.energy = <role> (solar,
-// wind, backup, grid, battery, soc, load), see lib/energy.js; label, colour and "invert" are in its layout entry.
+// wind, backup, grid, battery, soc, load) and dashboard.energy_sign, see lib/energy.js; label and colour are in its
+// layout entry (older layouts also "invert" per role).
 // The key figures ("e:kpi", Nyckeltal energi) are one widget per installation too: meter readings with dashboard.energy =
 // bought, sold, produced, charged or discharged, see lib/kpi.js; label, spot function and period in its layout entry.
 //

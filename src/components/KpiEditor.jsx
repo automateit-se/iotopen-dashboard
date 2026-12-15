@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal, Field, errText } from './Modal.jsx';
 import { DEFAULT_LAYOUT, WIDTH_OPTIONS, heightOptions, fnName, devName, isDiscrete, unitOf } from '../lib/dashboard.js';
-import { COUNTERS, KPI_PERIODS, BATTERY_META, counterOf, spotFunction, batteries, formatEnergy, formatKw, isEnergyUnit, suggestKpi } from '../lib/kpi.js';
+import { COUNTERS, KPI_PERIODS, BATTERY_META, counterOf, spotFunction, batteries, formatEnergy, formatKw, isMeter, suggestKpi } from '../lib/kpi.js';
 
 /**
  * Creates or edits the key figures (Nyckeltal energi). A meter's part is its metadata dashboard.energy = bought, sold,
@@ -32,7 +32,7 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
   const byId = new Map(fns.map((f) => [String(f.id), f]));
   const analog = fns.filter((f) => !isDiscrete(f)).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'sv'));
   // meter readings in Wh, kWh or MWh; prices per kWh (all analog functions with "Visa alla funktioner")
-  const options = all ? analog : analog.filter((f) => isEnergyUnit(unitOf(f)));
+  const options = all ? analog : analog.filter((f) => isMeter(f, unitOf(f)));
   const priceOptions = all ? analog : analog.filter((f) => /\/\s*kwh$/i.test(unitOf(f)) || String(f.type || '').toLowerCase().startsWith('spot price'));
   const autoSpot = spotFunction(fns);
   const bat = batteries(raw?.devices);
@@ -41,7 +41,7 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
   const suggest = () => {
     const found = suggestKpi(fns, raw?.devices);
     const roles = Object.keys(found);
-    if (!roles.length) return setHint('Hittade inga kända mätarställningar (t.ex. från Solinteg). Välj dem i listorna.');
+    if (!roles.length) return setHint('Hittade inga funktioner med de vanliga topic-namnen (t.ex. grid/bought, battery/charged). Välj dem i listorna.');
     setPick((p) => ({ ...p, ...Object.fromEntries(roles.map((r) => [r, found[r].map(String)])) }));
     setHint(`Föreslog ${roles.map((r) => COUNTERS.find((c) => c.id === r).label.toLowerCase()).join(', ')}. Kontrollera och spara.`);
   };
@@ -100,10 +100,10 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
         Energi, effekttoppar, kostnad till spotpris och batteriets nyckeltal per dag, vecka, månad eller år. Välj <strong>mätarställningar</strong>: värden i kWh som hela tiden ökar, inte effekt. Valet sparas som <code>dashboard.energy</code> på funktionen. Flera funktioner med samma roll summeras.
       </p>
       <div className="row gap kpi-tools">
-        <button type="button" className="btn" onClick={suggest} title="Fyller i rollerna från kända topics, t.ex. Solinteg-integrationens (anläggningens mätare, inte varje växelriktares)">
+        <button type="button" className="btn" onClick={suggest} title="Fyller i rollerna från vanliga topic-namn som grid/bought, grid/sold, pv/energy, battery/charged och battery/discharged. Finns samma mätare på en enhet av typen energy_storage (hela anläggningen) väljs den, inte varje dels.">
           Föreslå
         </button>
-        <label className="check small" title="Även funktioner utan enheten Wh, kWh eller MWh">
+        <label className="check small" title="Även funktioner som inte har typen energy eller enheten Wh, kWh eller MWh">
           <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Visa alla funktioner
         </label>
       </div>
