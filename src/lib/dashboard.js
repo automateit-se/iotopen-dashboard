@@ -202,10 +202,37 @@ export function fitsType(type, kind, obj) {
   // a schedule sends a number (IoT Open schedules have numeric values) to the write topic
   if (type === 'schedule') return !!writeTopic(obj);
   if (type === 'status') return isDiscrete(obj);
-  if (type === 'consumption' || type === 'sum') return !isDiscrete(obj);
-  if (type === 'spotprice') return !isDiscrete(obj);
+  if (type === 'consumption' || type === 'sum') return isConsumption(obj);
+  if (type === 'spotprice') return isPrice(obj);
   return true;
 }
+
+/**
+ * A price per kWh that can be an Elpris widget: type "spot price", or a unit such as SEK/kWh, öre/kWh or EUR/kWh.
+ * "spot price now" has only the price right now, not the coming hours.
+ */
+export function isPrice(fn) {
+  const t = String(fn?.type || '').trim().toLowerCase();
+  if (t === 'spot price now') return false;
+  return t === 'spot price' || /^(sek|kr|öre|eur|nok|dkk)\s*\/\s*[km]?wh$/i.test(unitOf(fn));
+}
+
+// what a meter reading or a count can be: energy, water, gas, people …
+const CONSUMPTION_TYPE = /(^|_)(energy|volume|counter|meter|consumption)($|_)/;
+const CONSUMPTION_UNIT = /^([kKmM]?Wh|m³|m3|l|liter)$/;
+
+/** A meter reading or count for Förbrukning and Summa per period: type energy, volume, counter, …_meter or Wh, m³, l. */
+export function isConsumption(fn) {
+  if (isDiscrete(fn)) return false;
+  return CONSUMPTION_TYPE.test(String(fn?.type || '').trim().toLowerCase()) || CONSUMPTION_UNIT.test(unitOf(fn));
+}
+
+/** What a widget type needs, for the hint in "Lägg till widget" when only what fits is shown. */
+export const FITS_TEXT = {
+  spotprice: 'funktioner av typen spot price eller med ett pris per kWh som enhet (t.ex. SEK/kWh)',
+  consumption: 'mätarställningar och räknare: el (Wh, kWh), vatten (m³, l), antal och liknande',
+  sum: 'mätarställningar och räknare: el (Wh, kWh), vatten (m³, l), antal och liknande',
+};
 
 /** Default size and parameters per widget type (columns × rows in the grid). */
 // Grid: 8 columns on wide screens, 6 / 4 / 2 on smaller ones (layout version 2). w is in those columns,
