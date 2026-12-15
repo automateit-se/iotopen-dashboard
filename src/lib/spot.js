@@ -51,7 +51,7 @@ export const withCosts = (value, { extra = 0, vat = false } = {}) => (value + (N
 export const periodAt = (periods, t) => periods.find((p) => p.ts <= t && t < p.ts + p.len) || null;
 
 /**
- * Cheap, normal or expensive for each period, compared with the other periods of its own day: the cheapest third
+ * Lower, normal or higher for each period, compared with the other periods of its own day: the cheapest third
  * is "low", the most expensive third "high" (a price equal to a third's edge is normal). A flat day (less than 5 öre between min and max) is all "mid".
  * @returns {('low'|'mid'|'high')[]}
  */
@@ -75,7 +75,7 @@ export function levels(periods) {
   });
 }
 
-export const LEVEL_TEXT = { low: 'Billigt', mid: 'Normalt', high: 'Dyrt' };
+export const LEVEL_TEXT = { low: 'Lägre', mid: 'Normalt', high: 'Högre' };
 
 /**
  * The cheapest unbroken stretch of `hours` hours that starts with the period holding `from` or later: for a

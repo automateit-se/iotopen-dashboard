@@ -11,7 +11,7 @@ export const ROLES = [
   { id: 'solar', label: 'Sol', icon: 'sun', color: '#f59e0b', help: 'Effekt från solceller' },
   { id: 'wind', label: 'Vind', icon: 'wind', color: '#0ea5e9', help: 'Effekt från vindkraftverk' },
   { id: 'backup', label: 'Reservkraft', icon: 'power', color: '#a855f7', help: 'Effekt från reservaggregat' },
-  { id: 'grid', label: 'Nät', icon: 'bolt', color: '#64748b', help: 'Effekt mot elnätet: plus = köper, minus = säljer', signed: true },
+  { id: 'grid', label: 'Nät', icon: 'bolt', color: '#6d7fe8', help: 'Effekt mot elnätet: plus = köper, minus = säljer', signed: true },
   { id: 'battery', label: 'Batteri', icon: 'battery', color: '#16a34a', help: 'Batteriets effekt: plus = laddar, minus = laddar ur', signed: true },
   { id: 'soc', label: 'Laddnivå', icon: 'battery', color: '#16a34a', help: 'Batteriets laddnivå i %', percent: true },
   { id: 'load', label: 'Fastigheten', icon: 'home', color: '', help: 'Total förbrukning. Finns inte = räknas ut från produktion, nät och batteri' },
@@ -78,13 +78,26 @@ export function flowNow(byRole, read, unitOf, invert = {}) {
   return f;
 }
 
-/** Which way power goes on a node's line: 'in' (towards the property), 'out' (from it) or 'idle'. */
-export function direction(role, kw) {
-  if (kw === null || kw === undefined || Math.abs(kw) < 0.005) return 'idle';
-  if (SOURCES.includes(role)) return kw > 0 ? 'in' : 'out';
-  if (role === 'grid') return kw > 0 ? 'in' : 'out';
-  if (role === 'battery') return kw > 0 ? 'out' : 'in';
-  return 'out'; // the load
+/**
+ * The rows of the flow: where power comes from (left) and where it goes (right), each { key, label, color, kw }
+ * with kw >= 0. The grid and the battery are on both sides (bought / sold, from / to the battery), so the rows stay
+ * in place while the power changes direction. Only roles in use get rows; the property is always on the right.
+ */
+export function flowRows(byRole, f) {
+  const R = Object.fromEntries(ROLES.map((r) => [r.id, r]));
+  const has = (r) => (byRole[r] || []).length > 0;
+  const pos = (v) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.max(0, v));
+  const left = SOURCES.filter(has).map((r) => ({ key: r, label: R[r].label, color: R[r].color, kw: pos(f[r]) }));
+  const right = [{ key: 'load', label: f.loadMeasured ? 'Förbrukning' : 'Förbrukning (beräknad)', color: '', kw: pos(f.load) }];
+  if (has('grid')) {
+    left.push({ key: 'bought', label: 'Köpt', color: R.grid.color, kw: pos(f.grid) });
+    right.push({ key: 'sold', label: 'Sålt', color: R.grid.color, kw: f.grid === null ? null : pos(-f.grid) });
+  }
+  if (has('battery')) {
+    left.push({ key: 'fromBattery', label: 'Från batteri', color: R.battery.color, kw: f.battery === null ? null : pos(-f.battery) });
+    right.push({ key: 'toBattery', label: 'Till batteri', color: R.battery.color, kw: pos(f.battery) });
+  }
+  return { left, right };
 }
 
 /** Line width (1.5-7) for a power, compared with the largest on the widget. */
@@ -96,13 +109,4 @@ export function formatPower(kw) {
   const a = Math.abs(kw);
   const s = a >= 1000 ? `${(kw / 1000).toFixed(a >= 10000 ? 0 : 1)} MW` : a >= 1 ? `${kw.toFixed(a >= 100 ? 0 : 1)} kW` : `${Math.round(kw * 1000)} W`;
   return s.replace('.', ',').replace('-', '−');
-}
-
-/** The text under a node: what it does right now. */
-export function nodeNote(role, kw) {
-  const d = direction(role, kw);
-  if (role === 'grid') return d === 'in' ? 'Köper' : d === 'out' ? 'Säljer' : 'Ingen handel';
-  if (role === 'battery') return d === 'out' ? 'Laddar' : d === 'in' ? 'Laddar ur' : 'Vilar';
-  if (SOURCES.includes(role)) return d === 'idle' ? 'Står still' : 'Producerar';
-  return '';
 }

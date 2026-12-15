@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { roleOf, energyFunctions, toKw, flowNow, direction, lineWidth, formatPower, nodeNote } from '../src/lib/energy.js';
+import { roleOf, energyFunctions, toKw, flowNow, flowRows, lineWidth, formatPower } from '../src/lib/energy.js';
 
 const fn = (id, role, unit = 'kW', extra = {}) => ({ id, meta: { 'dashboard.energy': role, unit, ...extra } });
 const unitOf = (f) => f.meta.unit;
@@ -62,13 +62,22 @@ test('nothing known: no load', () => {
   assert.equal(f.selfShare, null);
 });
 
-test('directions, widths and texts', () => {
-  assert.equal(direction('solar', 3), 'in');
-  assert.equal(direction('solar', 0), 'idle');
-  assert.equal(direction('grid', -2), 'out');
-  assert.equal(direction('battery', 2), 'out');
-  assert.equal(direction('battery', -2), 'in');
-  assert.equal(direction('load', 4), 'out');
+test('rows: sources and bought on the left, use, sold and battery on the right', () => {
+  const vals = { 1: 6, 2: -1.5, 3: 2, 4: 64 };
+  const by = energyFunctions([fn(1, 'solar'), fn(2, 'grid'), fn(3, 'battery'), fn(4, 'soc', '%')]);
+  const f = flowNow(by, (x) => vals[x.id], unitOf);
+  const { left, right } = flowRows(by, f);
+  assert.deepEqual(left.map((r) => [r.key, r.kw]), [['solar', 6], ['bought', 0], ['fromBattery', 0]]);
+  assert.deepEqual(right.map((r) => [r.key, r.kw]), [['load', 2.5], ['sold', 1.5], ['toBattery', 2]]);
+  assert.equal(right[0].label, 'Förbrukning (beräknad)');
+  // no grid or battery: no rows for them; a missing value stays unknown
+  const only = energyFunctions([fn(5, 'wind')]);
+  const r2 = flowRows(only, flowNow(only, () => undefined, unitOf));
+  assert.deepEqual(r2.left.map((r) => [r.key, r.kw]), [['wind', null]]);
+  assert.deepEqual(r2.right.map((r) => r.key), ['load']);
+});
+
+test('widths and texts', () => {
   assert.equal(lineWidth(0, 10), 1.5);
   assert.equal(lineWidth(10, 10), 7);
   assert.equal(lineWidth(20, 10), 7);
@@ -77,7 +86,4 @@ test('directions, widths and texts', () => {
   assert.equal(formatPower(-1.5), '−1,5 kW');
   assert.equal(formatPower(1500), '1,5 MW');
   assert.equal(formatPower(null), '–');
-  assert.equal(nodeNote('grid', -1), 'Säljer');
-  assert.equal(nodeNote('battery', 1), 'Laddar');
-  assert.equal(nodeNote('wind', 0), 'Står still');
 });

@@ -1,87 +1,92 @@
 import { useMemo } from 'react';
 import { unitOf, isHidden } from '../../lib/dashboard.js';
-import { ROLES, SOURCES, energyFunctions, flowNow, direction, lineWidth, formatPower, nodeNote } from '../../lib/energy.js';
+import { energyFunctions, flowNow, flowRows, lineWidth, formatPower } from '../../lib/energy.js';
 import { formatAge } from '../../lib/format.js';
-import { Icon } from '../icons.jsx';
+import { useSize } from './Tracker.jsx';
 
-const ROLE = Object.fromEntries(ROLES.map((r) => [r.id, r]));
-const HUB = { x: 50, y: 52 };
+const ROW = 40; // px per row
+const GAP = 8;
+const ON = 0.005; // kW: below this a row is idle
 
-/** Where the nodes go (in % of the widget): sources across the top, grid left, battery right, the property below. */
-export function nodePlaces(roles) {
-  const top = SOURCES.filter((r) => roles.includes(r));
-  const out = {};
-  top.forEach((r, i) => (out[r] = { x: top.length === 1 ? 50 : 16 + (68 * i) / (top.length - 1), y: 14 }));
-  if (roles.includes('grid')) out.grid = { x: 12, y: 52 };
-  if (roles.includes('battery') || roles.includes('soc')) out.battery = { x: 88, y: 52 };
-  out.load = { x: 50, y: 88 };
-  return out;
+/** A column of rows: a dot in the row's colour, the name and the power; idle rows are dimmed. */
+function Rows({ rows }) {
+  return (
+    <div className="flow-col">
+      {rows.map((r) => (
+        <div key={r.key} className={`flow-row${r.kw > ON ? '' : ' idle'}`} style={{ '--flow-color': r.color || 'var(--tile-color)' }}>
+          <span className="flow-dot" />
+          <span className="flow-name">{r.label}</span>
+          <strong className="flow-kw">{formatPower(r.kw)}</strong>
+        </div>
+      ))}
+    </div>
+  );
 }
 
 /**
- * Energiflöde: the power right now between sun, wind, backup power, the grid, a battery and the property, as lines
- * whose width follows the power and whose dashes move the way it flows. Each function's part is its metadata
- * dashboard.energy; without a load function the property's use is worked out.
+ * Curves from each row to the middle of the hub (toHub) or from the hub to each row, `width` px wide. A line's
+ * width follows its power; while power flows, light dashes run along it the way it goes.
+ */
+function Lines({ rows, height, width, toHub, max }) {
+  const n = rows.length;
+  const top = (height - (n * (ROW + GAP) - GAP)) / 2;
+  const mid = height / 2;
+  return (
+    <svg className="flow-lines" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+      {rows.map((r, i) => {
+        const y = top + i * (ROW + GAP) + ROW / 2;
+        const d = toHub ? `M0,${y} C${width / 2},${y} ${width / 2},${mid} ${width},${mid}` : `M0,${mid} C${width / 2},${mid} ${width / 2},${y} ${width},${y}`;
+        const on = r.kw > ON;
+        return (
+          <g key={r.key} style={{ '--flow-color': r.color || 'var(--tile-color)' }}>
+            <path d={d} className={`flow-path${on ? '' : ' idle'}`} strokeWidth={on ? lineWidth(r.kw, max) : 1} />
+            {on && <path d={d} className="flow-run" />}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/**
+ * Energiflöde: where the power comes from right now (sun, wind, backup power, bought, from the battery), the
+ * property in the middle, and where it goes (use, sold, to the battery). Each function's part is its metadata
+ * dashboard.energy; without a load function the use is worked out.
  */
 export function EnergyFlowWidget({ w, ctx }) {
   const byRole = useMemo(() => energyFunctions(ctx.raw?.functions, isHidden), [ctx.raw]);
-  const invert = w.layout.invert || {};
-  const read = (f) => ctx.valueOf(f)?.value;
-  const flow = flowNow(byRole, read, unitOf, invert);
-  const roles = ROLES.map((r) => r.id).filter((r) => byRole[r].length);
-  const places = nodePlaces(roles);
-  const nodes = Object.keys(places);
-  const kwOf = (r) => (r === 'load' ? flow.load : flow[r]);
-  const max = Math.max(1, ...nodes.map((r) => Math.abs(kwOf(r) || 0)));
-  const ages = roles.flatMap((r) => byRole[r].map((f) => ctx.valueOf(f)?.timestamp || 0));
+  const [box, { width }] = useSize();
+  const flow = flowNow(byRole, (f) => ctx.valueOf(f)?.value, unitOf, w.layout.invert || {});
+  const { left, right } = flowRows(byRole, flow);
+  const any = Object.values(byRole).some((l) => l.length);
+  if (!any) return <div className="muted small">Inga funktioner har en roll i energiflödet (dashboard.energy). Öppna widgetens inställningar och välj funktioner.</div>;
+
+  const narrow = width > 0 && width < 430;
+  const curve = narrow ? 26 : 56;
+  const height = Math.max(left.length, right.length) * (ROW + GAP) - GAP;
+  const max = Math.max(0.001, ...[...left, ...right].map((r) => r.kw || 0));
+  const into = left.reduce((a, r) => a + (r.kw || 0), 0);
+  const known = left.some((r) => r.kw !== null);
+  const ages = Object.values(byRole).flatMap((l) => l.map((f) => ctx.valueOf(f)?.timestamp || 0));
   const newest = ages.length ? Math.max(...ages) : 0;
-  if (!roles.length) return <div className="muted small">Inga funktioner har en roll i energiflödet (dashboard.energy). Öppna widgetens inställningar och välj funktioner.</div>;
+  const soc = flow.soc;
 
   return (
-    <div className="w-flow">
+    <div className={`w-flow${narrow ? ' narrow' : ''}`} ref={box}>
       <div className="flow-area">
-        <svg className="flow-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          {nodes.map((r) => {
-            const p = places[r];
-            const kw = kwOf(r);
-            const d = direction(r, kw);
-            // the dashes run from the node to the hub when power comes in, from the hub to the node when it goes out
-            const [a, b] = d === 'in' ? [p, HUB] : [HUB, p];
-            return (
-              <line
-                key={r}
-                x1={a.x}
-                y1={a.y}
-                x2={b.x}
-                y2={b.y}
-                className={`flow-line ${d}`}
-                style={{ '--flow-color': ROLE[r].color || 'var(--tile-color)', strokeWidth: lineWidth(kw, max) }}
-                vectorEffect="non-scaling-stroke"
-              />
-            );
-          })}
-        </svg>
-        <span className="flow-hub" style={{ left: `${HUB.x}%`, top: `${HUB.y}%` }} />
-        {nodes.map((r) => {
-          const p = places[r];
-          const role = r === 'battery' && !byRole.battery.length ? ROLE.soc : ROLE[r];
-          const kw = kwOf(r);
-          const note = r === 'load' ? (flow.loadMeasured ? '' : 'Beräknad') : r === 'battery' && !byRole.battery.length ? '' : nodeNote(r, kw);
-          return (
-            <div key={r} className={`flow-node ${direction(r, kw)}`} style={{ left: `${p.x}%`, top: `${p.y}%`, '--flow-color': role.color || 'var(--tile-color)' }}>
-              <span className="flow-icon">
-                <Icon name={role.icon} size={16} />
-              </span>
-              <span className="flow-label small">{r === 'battery' ? 'Batteri' : role.label}</span>
-              {(r !== 'battery' || byRole.battery.length > 0) && <strong className="flow-value">{formatPower(r === 'grid' || r === 'battery' ? Math.abs(kw ?? NaN) : kw)}</strong>}
-              {r === 'battery' && flow.soc !== null && <span className="flow-soc small">{Math.round(flow.soc)} %</span>}
-              {note && <span className="flow-note small muted">{note}</span>}
-            </div>
-          );
-        })}
+        <Rows rows={left} />
+        <Lines rows={left} height={height} width={curve} toHub max={max} />
+        <div className="flow-hub">
+          <span className="small muted">Fastigheten</span>
+          <strong>{known ? formatPower(into) : '–'}</strong>
+          <span className="small muted">in</span>
+        </div>
+        <Lines rows={right} height={height} width={curve} max={max} />
+        <Rows rows={right} />
       </div>
       <div className="flow-foot small muted">
         {flow.selfShare !== null && <span>Egen el just nu: {Math.round(flow.selfShare * 100)} %</span>}
+        {soc !== null && <span>Batteri: {Math.round(soc)} %</span>}
         <span>{formatAge(newest || undefined)}</span>
       </div>
     </div>

@@ -960,20 +960,29 @@ textarea { resize: vertical; min-height: 80px; }
 .spot-nowline { stroke: var(--text); stroke-width: 1.5; }
 .spot-best-text { color: var(--status-ok); font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* ---- energy flow (Energiflöde): nodes round a hub, lines whose dashes run the way the power goes ---- */
-.w-flow { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.flow-area { position: relative; flex: 1; min-height: 150px; }
-.flow-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.flow-line { stroke: var(--flow-color); stroke-linecap: round; stroke-dasharray: 2 7; animation: flow-run 1.2s linear infinite; }
-.flow-line.idle { stroke: var(--off); stroke-dasharray: none; animation: none; opacity: 0.6; }
-@keyframes flow-run { to { stroke-dashoffset: -9; } }
-@media (prefers-reduced-motion: reduce) { .flow-line { animation: none; stroke-dasharray: none; } }
-.flow-hub { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--tile-color, var(--data)); }
-.flow-node { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 0; min-width: 64px; padding: 4px 8px; border-radius: 10px; background: var(--surface); border: 1.5px solid var(--flow-color); text-align: center; line-height: 1.15; }
-.flow-node.idle { border-color: var(--border); }
-.flow-icon { display: inline-flex; color: var(--flow-color); }
-.flow-node.idle .flow-icon { color: var(--muted); }
-.flow-value { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.flow-soc { font-weight: 700; color: var(--flow-color); font-variant-numeric: tabular-nums; }
-.flow-label, .flow-note { white-space: nowrap; }
-.flow-foot { display: flex; justify-content: space-between; gap: 8px; padding-top: 4px; }
+/* ---- energy flow (Energiflöde): sources left, the property in the middle, where the power goes right ---- */
+.w-flow { display: flex; flex-direction: column; justify-content: center; gap: 8px; flex: 1; height: 100%; min-height: 0; }
+.flow-area { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 0; }
+.flow-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.flow-row { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--flow-color); white-space: nowrap; font-size: 13px; }
+.flow-row.idle { border-color: var(--border); color: var(--muted); }
+.flow-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--flow-color); }
+.flow-row.idle .flow-dot { opacity: 0.35; }
+.flow-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flow-kw { font-variant-numeric: tabular-nums; }
+.flow-lines { flex: 0 0 auto; display: block; overflow: visible; }
+.flow-path { fill: none; stroke: var(--flow-color); stroke-linecap: round; opacity: 0.8; }
+.flow-path.idle { stroke: var(--border); opacity: 1; }
+.flow-run { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 2 10; opacity: 0.55; animation: flow-run 1.4s linear infinite; }
+@keyframes flow-run { to { stroke-dashoffset: -12; } }
+@media (prefers-reduced-motion: reduce) { .flow-run { display: none; } }
+.flow-hub { flex: 0 0 auto; width: 104px; height: 104px; border-radius: 50%; border: 2px solid var(--tile-color, var(--data)); background: var(--surface); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; line-height: 1.2; }
+.flow-hub strong { font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.flow-foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+/* a narrow widget (a phone): a smaller hub, the power under the name */
+.w-flow.narrow .flow-hub { width: 80px; height: 80px; }
+.w-flow.narrow .flow-hub strong { font-size: 15px; }
+.w-flow.narrow .flow-hub .small { font-size: 10px; }
+.w-flow.narrow .flow-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; column-gap: 5px; row-gap: 0; padding: 0 7px; font-size: 12px; line-height: 1.2; }
+.w-flow.narrow .flow-dot { width: 8px; height: 8px; }
+.w-flow.narrow .flow-kw { grid-column: 2; }

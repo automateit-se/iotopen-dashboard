@@ -21,7 +21,7 @@ const LEVEL_COLOR = { low: 'var(--status-ok)', mid: 'var(--tile-color)', high: '
 /**
  * Elpris: the spot price of today and, once published, tomorrow, from a function with the prices stored ahead
  * (e.g. the edge app Spot price fetcher). The price right now is read from the series, not from the latest value:
- * the latest value sent is tomorrow's last period. Bars coloured cheap / normal / expensive within each day, and
+ * the latest value sent is tomorrow's last period. Bars coloured lower / normal / higher within each day, and
  * the cheapest stretch of `block` hours from now on.
  */
 export function SpotPriceWidget({ w, ctx, iid }) {
