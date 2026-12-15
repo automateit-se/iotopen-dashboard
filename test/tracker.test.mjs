@@ -63,3 +63,11 @@ test('a map widget holds the devices marked with its name, also a map of only pi
   assert.deepEqual(w.functions, []);
   assert.equal(w.hidden, false);
 });
+
+test('the card leaves out the device name the functions start with', () => {
+  const raw = {
+    devices: [dev(9, { name: 'Avfuktare' })],
+    functions: [fn(1, 9, 'power', 'Avfuktare Power'), fn(2, 9, 'energy', 'avfuktare electric consumption [kWh]'), fn(3, 9, 'switch', 'Avfuktaren'), fn(4, 9, 'x', 'Avfuktare')],
+  };
+  assert.deepEqual(deviceRows(9, raw, () => undefined).map((r) => r.name), ['Avfuktare', 'Avfuktaren', 'Electric consumption [kWh]', 'Power']);
+});

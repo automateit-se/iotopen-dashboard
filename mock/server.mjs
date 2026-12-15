@@ -194,6 +194,9 @@ function signal(iid, topic, gen) {
   const charger = dev(iid, 'charger', 'Laddstation kajen', { latitude: '59.3245', longitude: '18.0712', 'dashboard.tracker': 'Fordon' });
   fn(iid, charger, 'power', 'Laddeffekt kajen', 'obj/charger/1/power', { format: '%.1f kW', unit: 'kW' });
   fn(iid, charger, 'switch', 'Laddning pågår', 'obj/charger/1/state', { state_on: '1', state_off: '0', text_on: 'Laddar', text_off: 'Ledig' });
+  // a long name that starts with the device name, as many integrations name their functions: the card shortens it
+  fn(iid, charger, 'energy', 'Laddstation kajen Electric Consumption Total [kWh]', 'obj/charger/1/energy', { format: '%.2f kWh', unit: 'kWh' });
+  setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/charger/1/energy', value: 123456.78, msg: '', timestamp: now() - 120 });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/charger/1/power', value: 10.8, msg: '', timestamp: now() - 120 });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/charger/1/state', value: 1, msg: '', timestamp: now() - 900 });
   dev(iid, 'weather', 'Väderstation', { lat: '59,3402', lon: '18,0500' }); // not on a map yet: the editor offers it
