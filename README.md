@@ -47,7 +47,7 @@ npm run dev               # Vite on :5173, proxies /api and /mqtt to the mock
 LYNX_URL=https://lynx.iotopen.se npm run dev   # against a real instance (PowerShell: $env:LYNX_URL="https://lynx.iotopen.se"; npm run dev)
 ```
 
-The mock (`mock/server.mjs`, no dependencies) implements the parts of the IoT Open API the dashboard uses, including MQTT (with `+`/`#` wildcards and a few topics without functions for the MQTT widget), `evt/*` events, aggregation and the rejection of empty metadata values. Test logins: `demo@example.com` / `demo`, API key `demo-api-key`, and `twofa@example.com` / `demo` with code `123456`. `curl -X POST 'http://localhost:8787/mock/edge?up=0'` takes the demo installation's edge client offline (`?up=1` brings it back). `curl -X POST 'http://localhost:8787/mock/files?fail=1'` makes every file read fail (`?fail=0` ends it), to try how the dashboard handles a layout file it cannot read. The installation *Gården* has an *Energi* page with made-up sun, wind, a battery, three loads and spot prices (tomorrow's are published at 13:00, like the real ones).
+The mock (`mock/server.mjs`, no dependencies) implements the parts of the IoT Open API the dashboard uses, including MQTT (with `+`/`#` wildcards and a few topics without functions for the MQTT widget), `evt/*` events, aggregation and the rejection of empty metadata values. Test logins: `demo@example.com` / `demo`, API key `demo-api-key`, and `twofa@example.com` / `demo` with code `123456`. `curl -X POST 'http://localhost:8787/mock/edge?up=0'` takes the demo installation's edge client offline (`?up=1` brings it back). `curl -X POST 'http://localhost:8787/mock/files?fail=1'` makes every file read fail (`?fail=0` ends it), to try how the dashboard handles a layout file it cannot read. The installation *Gården* has an *Energi* page with made-up sun, wind, a battery, three loads, meter readings and battery metadata for the key figures, and 35 days of spot prices (tomorrow's are published at 13:00, like the real ones).
 
 > If the project folder is in a synced folder (Nextcloud, OneDrive …), run `npm install` in a copy outside it so `node_modules` is not synced.
 
@@ -166,7 +166,7 @@ A function or device appears on the dashboard when it has `dashboard.widget`. Ev
 | `dashboard.timeline` | Name of a timeline. All functions with the same name become rows in one timeline widget                                                                                                                                                         |
 | `dashboard.chart`    | Name of a multi-series graph. All functions with the same name are drawn as lines in one graph                                                                                                                                                  |
 | `dashboard.tracker`  | Name of a map (*Tracker*). All functions with the same name are drawn on one map, one track per device                                                                                                                                         |
-| `dashboard.energy`   | The function's part in the energy flow (*Energiflöde*): `solar`, `wind`, `backup`, `grid`, `battery`, `soc` or `load`. See *Energy flow* below |
+| `dashboard.energy`   | The function's part in the energy flow (*Energiflöde*): `solar`, `wind`, `backup`, `grid`, `battery`, `soc` or `load`; or a meter reading for the key figures (*Nyckeltal*): `bought`, `sold`, `produced`, `charged` or `discharged`. See *Energy flow* and *Key figures* below |
 | `dashboard.limits`   | Limits for status OK / Warning / Critical, e.g. `-w<18,>21 -c<16,>22` (see below)                                                                                                                                                               |
 | `dashboard.color_<x>` | Colour for the state `state_<x>`, e.g. `dashboard.color_armed = #dc2626`. Fills a *value* widget, colours the dot of a *status* widget                                                                                                         |
 | `dashboard.press`    | *button*: value sent to `topic_write` while the button is pressed. Empty = `1`                                                                                                                                                                  |
@@ -266,6 +266,22 @@ The dashboard also reads IoT Open's standard function metadata ([meta keys](http
   - Roles: `solar`, `wind`, `backup` (production), `grid` (positive = bought, negative = sold), `battery` (positive = charging, negative = discharging), `soc` (battery level in %) and `load` (the property's total use). Only the roles in use are drawn. Several functions with the same role (set in Lynx) are added up; several `soc` give the mean.
   - Power is read in W, kW or MW from the function's `unit` or `format` (no unit = kW). A meter that counts the other way round (e.g. a battery reporting discharging as positive) gets *Omvänt tecken* (`invert` in the layout file).
   - Without a `load` function the property's use is worked out as production + grid - battery charging, marked *(beräknad)*. Under the flow: *Egen el just nu*, the share of the use not bought from the grid, and the battery level.
+
+- **Key figures** (*Nyckeltal*): energy, power peaks, money at the spot price and the battery for today, this week, this month or this year (*Idag / Vecka / Månad / År*; anyone can switch without saving). Created with *Add widget → New key figures* (*Nya nyckeltal*), one per installation, from meter readings in kWh (Wh and MWh are converted). The editor stores each meter's role as `dashboard.energy` on the function; several meters with the same role (e.g. sun and wind as `produced`) are added up. Label, spot price function, the period shown first and the size are under `e:kpi` in the layout file (`label`, `spot`, `period`).
+  - *Energi*: bought, sold, produced, the use worked out as produced + bought - sold - (charged - discharged), *Självförsörjning* (the share of the use not bought) and *Egenanvändning* (the share of the production not sold).
+  - *Effekttoppar*: the hour with the highest mean power bought (an hour's kWh = its mean kW) and when, the mean of the three highest hours on different days (as many grid companies' power fee) and the highest hour sold. Not for a year.
+  - *Spotpris*: what the bought energy cost and the sold energy earned at the spot price, hour by hour, the net, the mean price paid and received against the period's mean price, and the battery's value (discharged minus charged, at the price of each hour). Without fees, energy tax and VAT. The spot price function is the one chosen in the editor, else the first function of type `spot price`. Not for a year.
+  - *Batteri*: charged, discharged, cycles (discharged / usable capacity), efficiency (discharged / charged), the energy in the battery now (from the `soc` role of the energy flow) and how much of it is usable above the lowest level, and the highest hour of power against the battery's rated power.
+  - The battery's size is metadata on the battery's device, or on each inverter when the batteries are measured per inverter; all devices with `battery.capacity_kwh` are added up:
+
+    | Key                    | Value                                                  | Example |
+    |------------------------|--------------------------------------------------------|---------|
+    | `battery.capacity_kwh` | Capacity in kWh                                        | `100`   |
+    | `battery.power_kw`     | Rated power in kW                                      | `50`    |
+    | `battery.soc_min`      | Lowest level in use, %. Empty = 0                      | `20`    |
+    | `battery.soc_max`      | Highest level in use, %. Empty = 100                   | `100`   |
+
+    Set them in Lynx; the editor shows what it found. Put them either on the devices of the parts or on one device for the whole battery, not both.
 
 ### Pending: sent, not yet confirmed
 
@@ -421,6 +437,7 @@ IoT Open stores a metadata value as at most 1024 characters of Windows-1252 (Mar
 | Remove a widget               | `dashboard.widget` is deleted. Name, colour and icon stay                                    | Set `dashboard.widget` again                                                    |
 | Timeline / multi-series graph / map | `dashboard.timeline` / `dashboard.chart` / `dashboard.tracker` on each selected function + `dashboard-layout.json` | *Remove timeline/graph*, or remove the keys in Lynx                             |
 | Energy flow (*Energiflöde*)   | `dashboard.energy` on each chosen function + `e:flow` in `dashboard-layout.json`             | *Ta bort widgeten*, or remove the keys in Lynx                                  |
+| Key figures (*Nyckeltal*)     | `dashboard.energy` on each chosen meter + `e:kpi` in `dashboard-layout.json`                 | *Ta bort widgeten*, or remove the keys in Lynx                                  |
 | Visible checkbox              | `visible` = `"true"`/`"false"` on the function (never deleted)                               | Set the value back in Lynx or in the widget editor                              |
 | Limits                        | `dashboard.limits` on the function                                                           | Empty the field, or remove the key in Lynx                                      |
 | Status                        | `dashboard.status` (0/1/2) + `dashboard.status_text` on the function                         | Choose *Ingen* in the widget editor, or remove the keys in Lynx                 |
@@ -473,6 +490,7 @@ src/lib/shareFlow.js            creating, renewing and removing shares in IoT Op
 src/lib/history.js              log reading with server-side aggregation
 src/lib/spot.js                 spot prices: periods, lower / normal / higher, the cheapest stretch (Elpris)
 src/lib/energy.js               energy flow: roles, power in kW, the flow right now (Energiflöde)
+src/lib/kpi.js                  key figures per period: meters, battery metadata, peaks, spot price money (Nyckeltal)
 src/lib/periods.js              periods in local time and consumption per period (consumption and summary widgets)
 src/lib/background.js           background image per page: settings, scaling and compression
 src/lib/local.js                local mode (edge app): pages, start page, excluded widget types, sign-in

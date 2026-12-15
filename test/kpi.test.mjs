@@ -1,0 +1,164 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { roleOf } from '../src/lib/energy.js';
+import {
+  counterOf,
+  counterFunctions,
+  toKwh,
+  spotFunction,
+  priceUnit,
+  batteries,
+  kpiRange,
+  kpiBuckets,
+  energyPer,
+  sumSeries,
+  pricesPer,
+  topHours,
+  computeKpi,
+  formatEnergy,
+  formatShare,
+  formatHour,
+} from '../src/lib/kpi.js';
+
+const fn = (id, role, extra = {}) => ({ id, meta: { 'dashboard.energy': role, unit: 'kWh', ...extra } });
+const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
+
+test('counter roles are separate from the flow roles', () => {
+  assert.equal(counterOf(fn(1, 'Bought')), 'bought');
+  assert.equal(counterOf(fn(1, 'grid')), '');
+  assert.equal(roleOf(fn(1, 'bought')), '');
+  const by = counterFunctions([fn(1, 'produced'), fn(2, 'produced'), fn(3, 'sold', { visible: 'false' }), fn(4, 'solar')], (f) => f.meta.visible === 'false');
+  assert.deepEqual(by.produced.map((f) => f.id), [1, 2]);
+  assert.deepEqual(by.sold, []);
+});
+
+test('energy units', () => {
+  assert.equal(toKwh('kWh', 5), 5);
+  assert.equal(toKwh('MWh', 2), 2000);
+  assert.equal(toKwh('Wh', 1500), 1.5);
+  assert.equal(toKwh('', '3'), 3);
+  assert.equal(toKwh('kWh', 'x'), null);
+});
+
+test('spot function and price unit', () => {
+  const fns = [{ id: 1, type: 'spot price now' }, { id: 2, type: 'spot price' }, { id: 3, type: 'spot price' }];
+  assert.equal(spotFunction(fns).id, 2);
+  assert.equal(spotFunction(fns, 3).id, 3);
+  assert.equal(spotFunction(fns, 9), null);
+  assert.equal(spotFunction([]), null);
+  assert.deepEqual(priceUnit('SEK/kWh'), { factor: 1, currency: 'kr' });
+  assert.deepEqual(priceUnit('öre/kWh'), { factor: 0.01, currency: 'kr' });
+  assert.deepEqual(priceUnit('EUR/kWh'), { factor: 1, currency: '€' });
+  assert.deepEqual(priceUnit(''), { factor: 1, currency: 'kr' });
+});
+
+test('batteries from device metadata', () => {
+  const dev = (id, cap, power, min, max) => ({ id, meta: { 'battery.capacity_kwh': cap, 'battery.power_kw': power, 'battery.soc_min': min, 'battery.soc_max': max } });
+  assert.equal(batteries([{ id: 1, meta: {} }]), null);
+  const b = batteries([dev(1, '100', '50', '20', '100'), dev(2, '100', '50', '20', '100'), { id: 3, meta: {} }]);
+  assert.equal(b.list.length, 2);
+  assert.equal(b.capacity, 200);
+  near(b.usable, 160);
+  assert.equal(b.power, 100);
+  assert.equal(b.min, 20);
+  // defaults, decimal comma, a missing power, a min above max
+  const c = batteries([dev(1, '10,5', '', '', ''), dev(2, '10', '5', '90', '10')]);
+  assert.equal(c.capacity, 20.5);
+  near(c.usable, 20.5);
+  assert.equal(c.power, null);
+});
+
+test('ranges and buckets', () => {
+  const now = new Date(2026, 2, 11, 14, 30); // Wednesday
+  const day = kpiRange('day', now);
+  assert.equal(day.from, new Date(2026, 2, 11).getTime() / 1000);
+  assert.equal(day.hourly, true);
+  assert.equal(kpiBuckets(day).length, 15); // 00-01 … 14-15
+  const week = kpiRange('week', now);
+  assert.equal(week.from, new Date(2026, 2, 9).getTime() / 1000);
+  const year = kpiRange('year', now);
+  assert.equal(year.hourly, false);
+  assert.equal(year.interval, '1d');
+  const days = kpiBuckets(year);
+  assert.equal(days.length, 31 + 28 + 11);
+  assert.equal(days[0].from, new Date(2026, 0, 1).getTime() / 1000);
+  assert.equal(kpiRange('nonsense', now).period, 'day');
+});
+
+test('energy per hour from meter readings, summed and priced', () => {
+  const b = [0, 1, 2, 3].map((i) => ({ from: i * 3600, to: (i + 1) * 3600 }));
+  // a reading before the range, then the last reading of each hour
+  const e = energyPer(b, [{ ts: -100, value: 10 }, { ts: 0, value: 12 }, { ts: 3600, value: 15 }, { ts: 10800, value: 16 }]);
+  assert.deepEqual(e, [2, 3, null, 1]);
+  assert.deepEqual(sumSeries([e, [1, null, null, 1]]), [3, 3, null, 2]);
+  assert.equal(sumSeries([]), null);
+  const p = pricesPer(b, [{ ts: 0, value: 1 }, { ts: 900, value: 3 }, { ts: 7200, value: 50 }], 0.01);
+  assert.deepEqual(p, [0.02, null, 0.5, null]);
+});
+
+test('top hours on different days', () => {
+  const day = 86400;
+  const t0 = new Date(2026, 0, 5).getTime() / 1000;
+  const b = [0, 3600, day, day + 3600, 2 * day, 3 * day].map((o) => ({ from: t0 + o, to: t0 + o + 3600 }));
+  const t = topHours([10, 9, 4, 6, 2, null], b, 3);
+  assert.deepEqual(t.hours.map((h) => h.kw), [10, 6, 2]);
+  near(t.kw, 6);
+  assert.equal(topHours([null, 0], b.slice(0, 2)), null);
+});
+
+test('key figures of a period', () => {
+  const b = [0, 1, 2].map((i) => ({ from: i * 3600, to: (i + 1) * 3600 }));
+  const battery = batteries([{ id: 1, meta: { 'battery.capacity_kwh': '100', 'battery.power_kw': '50', 'battery.soc_min': '20', 'battery.soc_max': '100' } }]);
+  const k = computeKpi({
+    buckets: b,
+    series: { bought: [10, 0, 5], sold: [0, 8, 0], produced: [2, 20, 0], charged: [0, 10, 0], discharged: [4, 0, 0] },
+    prices: [1, 0.5, null],
+    battery,
+    soc: 50,
+  });
+  // load = 22 + 15 - 8 - (10 - 4) = 23
+  assert.equal(k.energy.load, 23);
+  near(k.energy.selfSufficiency, 1 - 15 / 23);
+  near(k.energy.selfUse, (22 - 8) / 22);
+  assert.equal(k.peaks.bought.kw, 10);
+  assert.equal(k.peaks.bought.at, 0);
+  assert.equal(k.peaks.sold.kw, 8);
+  // money: the third hour has no price
+  assert.equal(k.money.cost, 10);
+  assert.equal(k.money.income, 4);
+  assert.equal(k.money.net, -6);
+  assert.equal(k.money.avgBought, 1);
+  assert.equal(k.money.avgSold, 0.5);
+  near(k.money.meanPrice, 0.75);
+  assert.equal(k.money.batteryValue, 4 - 5);
+  near(k.money.missing, 5 / 23);
+  // battery: usable 80 kWh
+  near(k.battery.cycles, 4 / 80);
+  near(k.battery.efficiency, 0.4);
+  assert.equal(k.battery.energyNow, 50);
+  assert.equal(k.battery.usableNow, 30);
+  assert.equal(k.battery.peakKw, 10);
+  near(k.battery.peakShare, 0.2);
+});
+
+test('key figures without some meters, and for a year', () => {
+  const b = [{ from: 0, to: 86400 }];
+  const k = computeKpi({ buckets: b, hourly: false, series: { bought: [12] }, prices: [1] });
+  assert.equal(k.energy.load, 12);
+  assert.equal(k.energy.selfSufficiency, 0);
+  assert.equal(k.energy.selfUse, null);
+  assert.equal(k.peaks, null);
+  assert.equal(k.money, null);
+  assert.equal(k.battery, null);
+  const none = computeKpi({ buckets: b, series: {} });
+  assert.equal(none.energy.load, null);
+});
+
+test('formatting', () => {
+  assert.equal(formatEnergy(12.345), '12,3 kWh');
+  assert.equal(formatEnergy(1234.5).replace(/\s/g, ' '), '1 235 kWh');
+  assert.equal(formatEnergy(23456), '23,5 MWh');
+  assert.equal(formatEnergy(null), '-');
+  assert.equal(formatShare(0.456), '46 %');
+  assert.equal(formatHour(new Date(2026, 2, 10, 23).getTime() / 1000), 'tis 10/3 23-00');
+});

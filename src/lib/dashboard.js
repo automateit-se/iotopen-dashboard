@@ -36,6 +36,8 @@
 //
 // The energy flow ("e:flow") is one widget per installation: its functions have dashboard.energy = <role> (solar,
 // wind, backup, grid, battery, soc, load), see lib/energy.js; label, colour and "invert" are in its layout entry.
+// The key figures ("e:kpi", Nyckeltal) are one widget per installation too: meter readings with dashboard.energy =
+// bought, sold, produced, charged or discharged, see lib/kpi.js; label, spot function and period in its layout entry.
 //
 // Pages: layout.pages = [{ id, title, icon, theme: { "dashboard.color_*": colour }, background: { … } }]; a widget's
 // layout entry says which page it is on ("page", default the first). No pages = one page without tabs.
@@ -48,6 +50,7 @@ import { assertStorable } from './metaValue.js';
 import { isMode } from './mode.js';
 import { LayoutConflict } from './layoutStore.js';
 import { roleOf } from './energy.js';
+import { counterOf, KPI_KEY } from './kpi.js';
 
 /** A colour from metadata or the layout file, or '' – anything that is not a valid CSS colour is ignored. */
 export const safeColor = (v) => {
@@ -178,7 +181,7 @@ export const DEVICE_WIDGETS = [
   { id: 'media', label: 'Media', help: 'Mediaspelare: aktuell låt, status, spela/pausa, volym, mute och på/av från enhetens funktioner (…/playing, …/volume, …/mute, …/state, …/power).' },
   { id: 'thermostat', label: 'Termostat', help: 'Termostat: aktuell temperatur, börvärde med − / +, läge och drift från enhetens funktioner (…/current, …/target, …/mode, …/action).' },
 ];
-export const WIDGET_LABEL = { ...Object.fromEntries([...FUNCTION_WIDGETS, ...DEVICE_WIDGETS].map((w) => [w.id, w.label])), timeline: 'Tidslinje', multichart: 'Graf (flera)', tracker: 'Karta (Tracker)', energyflow: 'Energiflöde', www: 'Länkknapp (www)', mqtt: 'MQTT', text: 'Text', image: 'Bild', missing: 'Saknas' };
+export const WIDGET_LABEL = { ...Object.fromEntries([...FUNCTION_WIDGETS, ...DEVICE_WIDGETS].map((w) => [w.id, w.label])), timeline: 'Tidslinje', multichart: 'Graf (flera)', tracker: 'Karta (Tracker)', energyflow: 'Energiflöde', energykpi: 'Nyckeltal', www: 'Länkknapp (www)', mqtt: 'MQTT', text: 'Text', image: 'Bild', missing: 'Saknas' };
 
 /** Widget types that can be half a row high, e.g. a banner across the top of the dashboard. */
 export const HALF_HEIGHT_TYPES = ['value', 'status', 'switch', 'button', 'mode', 'www', 'mqtt', 'text'];
@@ -233,6 +236,7 @@ export const DEFAULT_LAYOUT = {
   sum: { w: 4, h: 1, periods: ['month', 'week', 'today'], mode: 'counter' },
   spotprice: { w: 4, h: 2 },
   energyflow: { w: 4, h: 3 },
+  energykpi: { w: 8, h: 3, period: 'month' },
 };
 
 /** Series colours for multi-line graphs: profile colours first, then distinct hues. */
@@ -396,6 +400,23 @@ export function buildWidgets(raw, layout) {
       icon: ICON_SET.has(l.icon) ? l.icon : 'bolt',
       layout: { ...DEFAULT_LAYOUT.energyflow, ...l },
       hidden: energy.every(isHidden),
+    });
+  }
+  // the key figures: one per installation, from the meter readings' dashboard.energy roles
+  const meters = raw.functions.filter((f) => counterOf(f));
+  if (meters.length) {
+    const l = layout.widgets?.[KPI_KEY] || {};
+    out.push({
+      key: KPI_KEY,
+      kind: 'kpi',
+      type: 'energykpi',
+      name: String(l.label || '').trim() || 'Nyckeltal',
+      functions: meters.filter((f) => !isHidden(f)),
+      hiddenFunctions: meters.filter(isHidden),
+      color: safeColor(l.color),
+      icon: ICON_SET.has(l.icon) ? l.icon : 'chart',
+      layout: { ...DEFAULT_LAYOUT.energykpi, ...l },
+      hidden: meters.every(isHidden),
     });
   }
   // extra widgets: only in the layout file, pointing at a function or device

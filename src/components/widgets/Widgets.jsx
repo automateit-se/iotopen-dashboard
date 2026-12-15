@@ -21,6 +21,7 @@ import { modeStates, modeState } from '../../lib/mode.js';
 import { PendingNote, usePending } from './Pending.jsx';
 import { ScheduleWidget } from './Schedule.jsx';
 import { SpotPriceWidget } from './SpotPrice.jsx';
+import { KpiWidget } from './Kpi.jsx';
 import { EnergyFlowWidget } from './EnergyFlow.jsx';
 
 /** CSS class for a value's status (warning/critical colour), '' when OK or none. */
@@ -498,5 +499,6 @@ export const WIDGET_COMPONENTS = {
   heatmap: HeatmapWidget,
   spotprice: SpotPriceWidget,
   energyflow: EnergyFlowWidget,
+  energykpi: KpiWidget,
   missing: MissingWidget,
 };

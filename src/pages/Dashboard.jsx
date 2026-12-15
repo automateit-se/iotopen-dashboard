@@ -7,7 +7,9 @@ import { AddWidget } from '../components/AddWidget.jsx';
 import { InstallationSettings } from '../components/InstallationSettings.jsx';
 import { TimelineEditor } from '../components/TimelineEditor.jsx';
 import { EnergyEditor } from '../components/EnergyEditor.jsx';
+import { KpiEditor } from '../components/KpiEditor.jsx';
 import { ENERGY_META, roleOf } from '../lib/energy.js';
+import { counterOf, KPI_KEY } from '../lib/kpi.js';
 import { LinkEditor } from '../components/LinkEditor.jsx';
 import { MqttEditor } from '../components/MqttEditor.jsx';
 import { TextEditor } from '../components/TextEditor.jsx';
@@ -61,6 +63,7 @@ export default function Dashboard({ iid, pageId = '' }) {
   const [textEditor, setTextEditor] = useState(null); // { key } - key null = new
   const [imageEditor, setImageEditor] = useState(null); // { key } - key null = new
   const [energyEditor, setEnergyEditor] = useState(false);
+  const [kpiEditor, setKpiEditor] = useState(false);
   const [pageEditor, setPageEditor] = useState(null); // { id } – id null = new
   const [settings, setSettings] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -296,6 +299,38 @@ export default function Dashboard({ iid, pageId = '' }) {
     await reload({ quiet: true });
   };
 
+  /**
+   * The key figures: roles = { function id: counter role } as dashboard.energy on each meter (other meters lose
+   * theirs; the energy flow's roles are left alone); label, spot function, period and size under "e:kpi".
+   */
+  const onSaveKpi = async (roles, params) => {
+    for (const f of raw.functions) {
+      const cur = String(f.meta?.[ENERGY_META] || '');
+      const next = roles[String(f.id)] || (counterOf(f) ? '' : cur);
+      if (next !== cur) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: next });
+    }
+    await editLayout((cur) => {
+      const all = { ...cur.widgets };
+      widgets.forEach((w, i) => (all[w.key] = { ...(all[w.key] || {}), order: i }));
+      all[KPI_KEY] = { ...(all[KPI_KEY] || { order: widgets.length, ...pageField }), ...params };
+      for (const [p, v] of Object.entries(all[KPI_KEY])) if (v === '' || v === undefined || v === null) delete all[KPI_KEY][p];
+      return { ...cur, widgets: all };
+    });
+    setKpiEditor(false);
+    await reload({ quiet: true });
+  };
+
+  const onRemoveKpi = async () => {
+    for (const f of raw.functions) if (counterOf(f)) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: '' });
+    await editLayout((cur) => {
+      const all = { ...cur.widgets };
+      delete all[KPI_KEY];
+      return { ...cur, widgets: all };
+    });
+    setKpiEditor(false);
+    await reload({ quiet: true });
+  };
+
   /** Link buttons (www) exist only in the layout file. */
   const onSaveLink = async (key, params) => {
     await editLayout((cur) => {
@@ -444,6 +479,7 @@ export default function Dashboard({ iid, pageId = '' }) {
     if (w.kind === 'text') return setTextEditor({ key: w.key });
     if (w.kind === 'image') return setImageEditor({ key: w.key });
     if (w.kind === 'energy') return setEnergyEditor(true);
+    if (w.kind === 'kpi') return setKpiEditor(true);
     setEditor({ kind: w.kind, obj: w.obj, base: w.baseObj || w.obj, extra: !!w.extra, widgetType: w.type, key: w.key });
   };
 
@@ -686,7 +722,7 @@ export default function Dashboard({ iid, pageId = '' }) {
                       <span className="grip" title="Dra för att flytta">
                         <Icon name="grip" size={16} />
                       </span>
-                      {w.kind !== 'missing' && w.kind !== 'energy' && (
+                      {w.kind !== 'missing' && w.kind !== 'energy' && w.kind !== 'kpi' && (
                         <button type="button" className="icon-btn" onClick={() => copyWidget(w)} aria-label={`Kopiera ${w.name}`} title="Kopiera">
                           <Icon name="copy" size={16} />
                         </button>
@@ -737,6 +773,10 @@ export default function Dashboard({ iid, pageId = '' }) {
           onNewEnergy={() => {
             setAdding(false);
             setEnergyEditor(true);
+          }}
+          onNewKpi={() => {
+            setAdding(false);
+            setKpiEditor(true);
           }}
           onPick={(c, type) => {
             setAdding(false);
@@ -806,6 +846,9 @@ export default function Dashboard({ iid, pageId = '' }) {
           onSave={onSaveEnergy}
           onRemove={onRemoveEnergy}
         />
+      )}
+      {kpiEditor && raw && (
+        <KpiEditor raw={raw} entry={layout.widgets?.[KPI_KEY] || null} onClose={() => setKpiEditor(false)} onSave={onSaveKpi} onRemove={onRemoveKpi} />
       )}
       {linkEditor && (
         <LinkEditor
