@@ -23,7 +23,7 @@ const FINE_POINTER = typeof window !== 'undefined' && !!window.matchMedia?.('(ho
  * Lists functions and devices, grouped per device; a function that already has widgets can get another type: click a device to open it and pick one of its
  * functions (or the whole device as a card, or as a media player when it has media functions). Search and the miniatures narrow the list.
  */
-export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMqtt, onNewText, onNewImage, onNewEnergy, onClose }) {
+export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMqtt, onNewText, onNewImage, onNewEnergy, onNewKpi, onClose }) {
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [open, setOpen] = useState(() => new Set());
@@ -105,6 +105,9 @@ export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMq
         </button>
         <button type="button" className="btn block-left" onClick={onNewEnergy}>
           <Icon name="bolt" size={16} /> {(raw?.functions || []).some(roleOf) ? 'Energiflödet: sol, vind, nät, batteri och fastigheten' : 'Nytt energiflöde: sol, vind, nät, batteri och fastigheten'}
+        </button>
+        <button type="button" className="btn block-left" onClick={onNewKpi}>
+          <Icon name="chart" size={16} /> Nyckeltal energi: energi, effekttoppar, spotpris och batteri
         </button>
         <button type="button" className="btn block-left" onClick={onNewLink}>
           <Icon name="link" size={16} /> Ny länkknapp till en webbsida eller en annan sida i dashboarden

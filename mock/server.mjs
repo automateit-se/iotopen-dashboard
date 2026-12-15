@@ -317,7 +317,7 @@ const farm = {};
     const h = hourOf(ts);
     const surplus = solar(ts) + wind(ts) - load(ts);
     if (h >= 17 && h < 20) return -2.5;
-    return surplus > 0.2 ? Math.min(2.5, surplus) : 0;
+    return surplus > 0.2 ? Math.min(1.1, surplus) : 0;
   };
   const soc = (ts) => {
     const h = hourOf(ts);
@@ -328,7 +328,8 @@ const farm = {};
   const spot = dev(iid, 'spotprices', 'Spotprices', { device_type: 'Spotprice electricity', credits: 'mgrey.se, elprisetjustnu.se' });
   farm.spot = fn(iid, spot, 'spot price', 'Spot price - SE3', 'obj/spot/SE3/sek', { unit: 'SEK/kWh', format: '%0.4f SEK/kWh', spot_market_area: 'SE3', spot_source: 'elprisetjustnu.se', spot_resolution: '15', 'dashboard.widget': 'spotprice', 'dashboard.nickname': 'Elpris SE3', 'dashboard.icon': 'bolt' });
   farm.spotNow = fn(iid, spot, 'spot price now', 'Spot price now - SE3', 'obj/spot/SE3/sek/now', { unit: 'SEK/kWh', format: '%0.2f kr/kWh', spot_market_area: 'SE3', 'dashboard.widget': 'value', 'dashboard.nickname': 'Elpris just nu', 'dashboard.icon': 'bolt' });
-  const inverter = dev(iid, 'inverter', 'Växelriktare');
+  // the battery's size as metadata on its device, for the key figures (Nyckeltal energi)
+  const inverter = dev(iid, 'inverter', 'Växelriktare', { 'battery.capacity_kwh': '16', 'battery.power_kw': '5', 'battery.soc_min': '20', 'battery.soc_max': '100' });
   farm.solarFn = fn(iid, inverter, 'power', 'Solceller effekt', 'obj/farm/solar/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'solar', 'dashboard.chart': 'Produktion', 'dashboard.color': '#f59e0b' });
   farm.batteryFn = fn(iid, inverter, 'power', 'Batteri effekt', 'obj/farm/battery/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'battery' });
   farm.socFn = fn(iid, inverter, 'battery', 'Batteri laddnivå', 'obj/farm/battery/soc', { unit: '%', format: '%d %%', min: '0', max: '100', 'dashboard.energy': 'soc', 'dashboard.widget': 'gauge', 'dashboard.nickname': 'Batteri', 'dashboard.icon': 'battery', 'dashboard.color': '#16a34a' });
@@ -338,6 +339,16 @@ const farm = {};
   fn(iid, genset, 'power', 'Reservaggregat effekt', 'obj/farm/backup/power', { unit: 'kW', format: '%.1f kW', 'dashboard.energy': 'backup' });
   const main = dev(iid, 'meter', 'Elmätare huvudcentral');
   farm.gridFn = fn(iid, main, 'power', 'Nät effekt', 'obj/farm/grid/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'grid' });
+  // meter readings (kWh) for the key figures: bought and sold at the main meter, produced, into and out of the battery
+  const grid = (ts) => load(ts) - solar(ts) - wind(ts) + battery(ts);
+  farm.meters = [
+    [main, 'energy/in', 'Köpt energi', 'bought', (ts) => Math.max(0, grid(ts))],
+    [main, 'energy/out', 'Såld energi', 'sold', (ts) => Math.max(0, -grid(ts))],
+    [inverter, 'solar/energy', 'Solceller energi', 'produced', solar],
+    [turbine, 'wind/energy', 'Vindkraft energi', 'produced', wind],
+    [inverter, 'battery/charged', 'Batteri laddat', 'charged', (ts) => Math.max(0, battery(ts))],
+    [inverter, 'battery/discharged', 'Batteri urladdat', 'discharged', (ts) => Math.max(0, -battery(ts))],
+  ].map(([d, path, name, role, gen]) => ({ gen, total: 2000 + Math.round(Math.random() * 3000), fn: fn(iid, d, 'energy', name, `obj/farm/${path}`, { unit: 'kWh', format: '%.1f kWh', 'dashboard.energy': role }) }));
   const loads = [
     ['heatpump', 'Värmepump', farm.heatPump, '#ea580c'],
     ['charger', 'Laddbox', farm.charger, '#7c3aed'],
@@ -552,7 +563,7 @@ addFile(1001, 'planritning-kok.svg', 'image/svg+xml', Buffer.from('<svg xmlns="h
   farm.publishPrices = (k, live) => {
     for (let ts = dayAt(k); ts < dayAt(k + 1); ts += 900) record(1003, 'obj/spot/SE3/sek', ts, price(ts, k), live);
   };
-  for (const k of [-1, 0]) farm.publishPrices(k, false);
+  for (let k = -35; k <= 0; k++) farm.publishPrices(k, false);
   if (new Date().getHours() >= 13) farm.publishPrices(1, false);
   else setTimeout(() => farm.publishPrices(1, true), dayAt(0) * 1000 + 13 * 3600 * 1000 - Date.now());
   for (let ts = Math.floor((now() - 8 * 86400) / 3600) * 3600; ts <= now() - 60; ts += 3600)
@@ -560,7 +571,17 @@ addFile(1001, 'planritning-kok.svg', 'image/svg+xml', Buffer.from('<svg xmlns="h
       l.total += l.gen(ts);
       record(1003, l.energy.meta.topic_read, ts, +l.total.toFixed(2), false);
     }
+  for (let ts = Math.floor((now() - 35 * 86400) / 3600) * 3600; ts <= now() - 60; ts += 3600) {
+    for (const m of farm.meters) {
+      for (let q = 0; q < 4; q++) m.total += m.gen(ts - 3600 + q * 900 + 450) / 4;
+      record(1003, m.fn.meta.topic_read, ts, +m.total.toFixed(2), false);
+    }
+  }
   setInterval(() => {
+    for (const m of farm.meters) {
+      m.total += m.gen(now()) / 60;
+      record(1003, m.fn.meta.topic_read, now(), +m.total.toFixed(2), true);
+    }
     for (const l of farm.loads) {
       l.total += l.gen(now()) / 60;
       record(1003, l.energy.meta.topic_read, now(), +l.total.toFixed(2), true);
@@ -589,6 +610,7 @@ addFile(1001, 'planritning-kok.svg', 'image/svg+xml', Buffer.from('<svg xmlns="h
       [f(farm.loads[0].energy)]: { order: 6, w: 4, h: 2, page: 'energi', period: 'day', count: 7, mode: 'counter', more: farm.loads.slice(1).map((l) => l.energy.id) },
       [f(farm.windSpeed)]: { order: 7, w: 2, h: 1, page: 'energi', spark: true, hours: 24 },
       [f(farm.sun)]: { order: 8, w: 2, h: 1, page: 'energi', spark: true, hours: 24 },
+      'e:kpi': { order: 9, w: 8, h: 3, page: 'energi', period: 'month' },
     },
   };
   farm.loads[0].energy.meta['dashboard.widget'] = 'consumption';

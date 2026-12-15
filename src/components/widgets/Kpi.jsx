@@ -1,0 +1,189 @@
+import { useEffect, useMemo, useState } from 'react';
+import { normTopic } from '../../api/lynx.js';
+import { loadBuckets } from '../../lib/history.js';
+import { unitOf, isHidden } from '../../lib/dashboard.js';
+import { energyFunctions } from '../../lib/energy.js';
+import {
+  KPI_PERIODS,
+  counterFunctions,
+  toKwh,
+  spotFunction,
+  priceUnit,
+  batteries,
+  kpiRange,
+  kpiBuckets,
+  energyPer,
+  sumSeries,
+  pricesPer,
+  computeKpi,
+  formatEnergy,
+  formatKw,
+  formatShare,
+  formatMoney,
+  formatUnitPrice,
+  formatCycles,
+  formatHour,
+} from '../../lib/kpi.js';
+import { useQuietReload } from './useQuiet.js';
+
+const RELOAD = 5 * 60 * 1000; // ms
+
+/** One key figure: the label, the value and an optional line under it. */
+function Row({ label, value, sub, tone }) {
+  return (
+    <div className="kpi-row">
+      <span className="kpi-label">{label}</span>
+      <strong className={`kpi-value${tone ? ` ${tone}` : ''}`}>{value}</strong>
+      {sub && <span className="kpi-sub small muted">{sub}</span>}
+    </div>
+  );
+}
+
+function Group({ title, children, note }) {
+  return (
+    <section className="kpi-group">
+      <h4>{title}</h4>
+      {children}
+      {note && <p className="kpi-note small muted">{note}</p>}
+    </section>
+  );
+}
+
+/**
+ * Nyckeltal energi: energy, power peaks, money at the spot price and the battery for today, this week, this month or this
+ * year, from the meter readings with dashboard.energy = bought, sold, produced, charged or discharged, the spot
+ * price function and the battery metadata on the devices. The period can be changed by anyone without saving.
+ */
+export function KpiWidget({ w, ctx, iid }) {
+  const [period, setPeriod] = useState(() => (KPI_PERIODS.some(([id]) => id === w.layout.period) ? w.layout.period : 'month'));
+  useEffect(() => {
+    if (KPI_PERIODS.some(([id]) => id === w.layout.period)) setPeriod(w.layout.period);
+  }, [w.layout.period]);
+  const counters = useMemo(() => counterFunctions(ctx.raw?.functions, isHidden), [ctx.raw]);
+  const spot = useMemo(() => spotFunction(ctx.raw?.functions, w.layout.spot), [ctx.raw, w.layout.spot]);
+  const battery = useMemo(() => batteries(ctx.raw?.devices), [ctx.raw]);
+  const socFns = useMemo(() => energyFunctions(ctx.raw?.functions, isHidden).soc, [ctx.raw]);
+  const socs = socFns.map((f) => Number(ctx.valueOf(f)?.value)).filter(Number.isFinite);
+  const soc = socs.length ? socs.reduce((a, b) => a + b, 0) / socs.length : null;
+
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), RELOAD);
+    return () => clearInterval(t);
+  }, []);
+  const quiet = useQuietReload(ctx.dataVersion);
+  const [data, setData] = useState(null); // { key, range, series, prices, unit }
+  const [err, setErr] = useState('');
+  const fnKey = Object.entries(counters)
+    .map(([r, l]) => `${r}:${l.map((f) => f.id).join('+')}`)
+    .join(',');
+  const key = `${period}|${fnKey}|${spot?.id ?? ''}`;
+
+  useEffect(() => {
+    if (!quiet()) setData((d) => (d?.key === key ? d : null));
+    let alive = true;
+    setErr('');
+    const range = kpiRange(period);
+    const buckets = kpiBuckets(range);
+    const client = ctx.inst?.client_id;
+    const load = async () => {
+      // all meters at the same time
+      const one = async (f) => {
+        const topic = normTopic(f.meta?.topic_read);
+        if (!topic) return null;
+        const d = await loadBuckets(iid, client, topic, range.from, range.to, 'last', range.interval, { before: true });
+        const pts = d.points.map((p) => ({ ts: p.ts, value: toKwh(unitOf(f), p.value) })).filter((p) => p.value !== null);
+        return energyPer(buckets, pts);
+      };
+      const roles = Object.entries(counters);
+      const loaded = await Promise.all(roles.map(([, list]) => Promise.all(list.map(one))));
+      const series = {};
+      roles.forEach(([role], i) => {
+        const per = loaded[i].filter(Boolean);
+        if (per.length) series[role] = sumSeries(per);
+      });
+      let prices = null;
+      const pu = priceUnit(unitOf(spot));
+      const topic = normTopic(spot?.meta?.topic_read);
+      if (range.hourly && topic && (series.bought || series.sold)) {
+        const d = await loadBuckets(iid, client, topic, range.from, range.to, 'avg', '1h');
+        prices = pricesPer(buckets, d.points, pu.factor);
+      }
+      return { key, range, buckets, series, prices, currency: pu.currency };
+    };
+    load()
+      .then((d) => alive && setData(d))
+      .catch((e) => alive && setErr(e.status === 403 ? 'Saknar behörighet till loggen' : e.message));
+    return () => {
+      alive = false;
+    };
+  }, [iid, key, tick, ctx.dataVersion, ctx.inst?.client_id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const any = Object.values(counters).some((l) => l.length);
+  if (!any) return <div className="muted small">Inga mätarställningar har en roll för nyckeltalen (dashboard.energy = bought, sold, produced, charged eller discharged). Öppna widgetens inställningar och välj funktioner.</div>;
+
+  const shown = data?.key === key ? data : null;
+  const k = shown ? computeKpi({ series: shown.series, buckets: shown.buckets, hourly: shown.range.hourly, prices: shown.prices, battery, soc }) : null;
+  const cur = shown?.currency || 'kr';
+  const has = (r) => counters[r].length > 0;
+  const hourlyNote = 'Visas för dag, vecka och månad.';
+  const e = k?.energy;
+  const m = k?.money;
+  const b = k?.battery;
+
+  return (
+    <div className="w-kpi">
+      <div className="kpi-top">
+        <span className="range-pick" role="group" aria-label="Period">
+          {KPI_PERIODS.map(([id, label]) => (
+            <button key={id} type="button" className={period === id ? 'on' : ''} aria-pressed={period === id} onClick={() => setPeriod(id)}>
+              {label}
+            </button>
+          ))}
+        </span>
+        {err ? <span className="small muted">{err}</span> : !k && <span className="small muted">Hämtar…</span>}
+      </div>
+      {k && (
+        <div className="kpi-groups">
+          <Group title="Energi">
+            {has('bought') && <Row label="Köpt" value={formatEnergy(e.bought)} />}
+            {has('sold') && <Row label="Sålt" value={formatEnergy(e.sold)} />}
+            {has('produced') && <Row label="Producerat" value={formatEnergy(e.produced)} />}
+            {e.load !== null && <Row label="Förbrukning" value={formatEnergy(e.load)} sub="beräknad" />}
+            {e.selfSufficiency !== null && <Row label="Självförsörjning" value={formatShare(e.selfSufficiency)} sub="ej köpt av förbrukningen" />}
+            {e.selfUse !== null && <Row label="Egenanvändning" value={formatShare(e.selfUse)} sub="ej såld av produktionen" />}
+          </Group>
+          {(has('bought') || has('sold')) && (
+            <Group title="Effekttoppar" note={!k.peaks ? hourlyNote : 'Medeleffekt per timme.'}>
+              {k.peaks && has('bought') && <Row label="Högsta timme köpt" value={formatKw(k.peaks.bought?.kw)} sub={k.peaks.bought ? formatHour(k.peaks.bought.at) : ''} />}
+              {k.peaks && has('bought') && k.peaks.top3?.hours.length > 1 && <Row label={`Snitt ${k.peaks.top3.hours.length} högsta`} value={formatKw(k.peaks.top3.kw)} sub="olika dagar" />}
+              {k.peaks && has('sold') && <Row label="Högsta timme såld" value={formatKw(k.peaks.sold?.kw)} sub={k.peaks.sold ? formatHour(k.peaks.sold.at) : ''} />}
+            </Group>
+          )}
+          {spot && (has('bought') || has('sold')) && (
+            <Group
+              title="Spotpris"
+              note={!shown.range.hourly ? hourlyNote : !m ? 'Inga spotpriser för perioden.' : `Spotpris per timme, utan avgifter, skatt och moms.${m.missing > 0.02 ? ` ${formatShare(m.missing)} av energin saknar pris.` : ''}`}
+            >
+              {m && has('bought') && <Row label="Kostnad köpt" value={formatMoney(m.cost, cur)} sub={m.avgBought !== null ? `snitt ${formatUnitPrice(m.avgBought, cur)}` : ''} />}
+              {m && has('sold') && <Row label="Intäkt sålt" value={formatMoney(m.income, cur)} sub={m.avgSold !== null ? `snitt ${formatUnitPrice(m.avgSold, cur)}` : ''} />}
+              {m && has('bought') && has('sold') && <Row label="Netto" value={formatMoney(m.net, cur)} tone={m.net >= 0 ? 'good' : ''} />}
+              {m && <Row label="Periodens snittpris" value={formatUnitPrice(m.meanPrice, cur)} />}
+              {m && m.batteryValue !== null && <Row label="Batteriets värde" value={formatMoney(m.batteryValue, cur)} sub="urladdat minus laddat, till spotpris" />}
+            </Group>
+          )}
+          {b && (
+            <Group title="Batteri" note={!battery ? 'Lägg in battery.capacity_kwh på batteriets enhet för cykler och energi.' : `${formatEnergy(battery.capacity)}, ${Math.round(battery.min)}-${Math.round(battery.max)} %${battery.power ? `, ${formatKw(battery.power)}` : ''}.`}>
+              {has('charged') && <Row label="Laddat" value={formatEnergy(b.charged)} />}
+              {has('discharged') && <Row label="Urladdat" value={formatEnergy(b.discharged)} />}
+              {b.cycles !== null && <Row label="Cykler" value={formatCycles(b.cycles)} sub="urladdat / användbar kapacitet" />}
+              {b.efficiency !== null && <Row label="Verkningsgrad" value={formatShare(b.efficiency)} sub="urladdat / laddat" />}
+              {b.energyNow !== null && <Row label="Energi nu" value={formatEnergy(b.energyNow)} sub={`användbart ${formatEnergy(b.usableNow)}`} />}
+              {b.peakKw !== null && <Row label="Högsta timeffekt" value={formatKw(b.peakKw)} sub={b.peakShare !== null ? `${formatShare(b.peakShare)} av ${formatKw(b.power)}` : ''} />}
+            </Group>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
