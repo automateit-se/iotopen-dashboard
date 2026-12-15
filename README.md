@@ -325,6 +325,8 @@ After a reconnect everything is read once.
 
 Live values normally arrive as JSON (`{"value": 1, "timestamp": …}`). A bare value, e.g. a lone `1` that some devices publish (often retained), is treated as `{"value": 1}`, the same way IoT Open itself does. A retained message without its own timestamp keeps the time the status API gave for that value, so the widget does not claim it just happened.
 
+A live value older than the one already shown for its topic is history, not a new value, and is left out: an app that imports old values publishes them on the live topics with their own timestamps (e.g. the Solinteg integration filling in months of history), and the widgets would otherwise jump between the latest value and the imported ones. IoT Open still stores them in the log, so graphs read them as usual.
+
 ### Time ranges and zoom
 
 Graphs and timelines have the buttons **1 year, 30 d, 7 d, 24 h and 1 h**, the longest to the left. The default range is set per widget (`hours` in the layout file). Viewers can change the range and **zoom** by dragging across part of a graph or timeline; *Reset* (*Återställ*) goes back. Nothing of this is saved.

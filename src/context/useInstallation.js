@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isOlder } from '../lib/latest.js';
 import { lynx, getToken, normTopic } from '../api/lynx.js';
 import { createMqtt, defaultMqttUrl } from '../api/mqtt.js';
 import { config } from '../api/config.js';
@@ -242,6 +243,8 @@ export function useInstallation(iid) {
         // gave for the topic, so the widget does not claim it just happened
         timestamp: Number(payload?.timestamp) || (retained && byTopic.current.get(m[2])?.timestamp) || Date.now() / 1000,
       };
+      // an older message is history (e.g. an import of old values): the log has it, the widgets keep the latest value
+      if (isOlder(byTopic.current.get(m[2]), entry)) return;
       byTopic.current.set(m[2], entry);
       // a read that shows what was last written confirms it (it may change again later, e.g. by hand)
       for (const p of pairsByRead.current.get(m[2]) || []) {
