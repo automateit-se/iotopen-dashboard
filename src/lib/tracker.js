@@ -37,13 +37,22 @@ export function tracksOf(fns, raw, devs = []) {
  */
 export function deviceRows(devId, raw, valueOf, max = 8) {
   if (devId === undefined || devId === null) return [];
+  // the card already names the device: "Avfuktare Power" on the card of Avfuktare reads "Power"
+  const dev = (raw?.devices || []).find((d) => String(d.id) === String(devId));
+  const prefix = dev ? `${devName(dev)} `.toLowerCase() : '';
+  const short = (name) => {
+    if (!prefix || !name.toLowerCase().startsWith(prefix) || name.length <= prefix.length) return name;
+    const rest = name.slice(prefix.length).trim();
+    return rest.charAt(0).toUpperCase() + rest.slice(1);
+  };
   return (raw?.functions || [])
     .filter((f) => String(f.meta?.device_id) === String(devId) && !geoRole(f) && !isHidden(f))
-    .sort((a, b) => fnName(a).localeCompare(fnName(b), 'sv'))
+    .map((f) => ({ f, name: short(fnName(f)) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'sv'))
     .slice(0, max)
-    .map((f) => {
+    .map(({ f, name }) => {
       const v = valueOf?.(f);
-      return { id: f.id, name: fnName(f), text: v && v.value !== undefined && v.value !== null ? formatValue(f, v.value) : '–', ts: v?.timestamp };
+      return { id: f.id, name, text: v && v.value !== undefined && v.value !== null ? formatValue(f, v.value) : '–', ts: v?.timestamp };
     });
 }
 

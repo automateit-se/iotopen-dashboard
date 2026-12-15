@@ -381,9 +381,13 @@ li.stale .val, .tl-label.stale .tl-now { opacity: 0.45; }
 .map-card { position: absolute; z-index: 2; padding: 8px 10px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18); cursor: default; user-select: text; pointer-events: auto; }
 .map-card-head { align-items: center; margin-bottom: 2px; }
 .map-card-rows { margin: 6px 0 0; display: grid; gap: 2px; }
-.map-card-rows div { display: flex; gap: 8px; justify-content: space-between; }
-.map-card-rows dt { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.map-card-rows dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.map-card-rows div { display: flex; gap: 10px; justify-content: space-between; min-width: 0; }
+/* a long name gives way (…), the value never does */
+.map-card-rows dt { flex: 1 1 auto; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-card-rows dd { flex: 0 0 auto; margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.map-card-head strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* on glass tiles the card stays readable over the map */
+.grid.glass .tile .map-card { background: rgba(16, 24, 32, 0.92); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .map-ctl { position: absolute; top: 6px; right: 6px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .map-ctl button { min-width: 28px; height: 28px; padding: 0 8px; font: inherit; font-size: 16px; line-height: 1; color: #1f2937; background: rgba(255, 255, 255, 0.92); border: 1px solid rgba(0, 0, 0, 0.18); border-radius: 6px; cursor: pointer; }
 .map-ctl .map-fit { font-size: 12px; }

@@ -275,7 +275,7 @@ function MapView({ tracks, fade, info }) {
         const p = t.points[t.points.length - 1];
         const [x, y] = xy(p);
         const rows = info?.(t)?.rows || [];
-        const cardW = Math.min(240, width - 12);
+        const cardW = Math.min(300, width - 12);
         const left = Math.max(6, Math.min(width - cardW - 6, x - cardW / 2));
         // above the marker when there is room, else below it
         const above = y > height / 2;
@@ -293,7 +293,7 @@ function MapView({ tracks, fade, info }) {
               <dl className="map-card-rows">
                 {rows.map((r) => (
                   <div key={r.id}>
-                    <dt>{r.name}</dt>
+                    <dt title={r.name}>{r.name}</dt>
                     <dd>{r.text}</dd>
                   </div>
                 ))}
