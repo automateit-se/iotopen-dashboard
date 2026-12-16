@@ -62,7 +62,12 @@ setTimeout(() => {
 const installations = [
   { id: 1001, name: 'Kontoret', client_id: 5001, organization_id: 1 },
   { id: 1002, name: 'Lagret', client_id: 5002, organization_id: 1 },
-  { id: 1003, name: 'Gården', client_id: 5003, organization_id: 1 },
+  { id: 1003, name: 'Gården', client_id: 5003, organization_id: 1, meta: { 'dashboard.title': 'Gårdens energi' } },
+  // empty installations, so the list has something to filter and search
+  { id: 1004, name: 'Butiken', client_id: 5004, organization_id: 1, meta: { 'dashboard.title': 'Butik och kyl' } },
+  { id: 1005, name: 'Förrådet', client_id: 5005, organization_id: 1 },
+  { id: 1006, name: 'Sommarstugan', client_id: 5006, organization_id: 1 },
+  { id: 1007, name: 'Verkstaden', client_id: 5007, organization_id: 1 },
 ].map((i) => ({ capabilities: [], assigned: true, users: [1], notes: '', meta: {}, protected_meta: {}, ...i }));
 
 const devices = [];
@@ -183,6 +188,9 @@ function signal(iid, topic, gen) {
   fn(iid, edge, 'boolean_text', 'online', 'box/event/status', { state_true: '1', state_false: '0', text_true: 'up', text_false: 'down', 'dashboard.widget': 'status', 'dashboard.icon': 'bolt' });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'box/event/status', value: 1, msg: '', timestamp: now() - 7 * 3600 });
   retained.set('5001/box/event/status', '1');
+  // two invented edge clients for the list: one online, one offline
+  retained.set('5004/box/event/status', '1');
+  retained.set('5006/box/event/status', '0');
   // tracker: a vehicle reporting latitude and longitude as two values up to 2 s apart, and a boat sending a geohash
   const car = dev(iid, 'vehicle', 'Servicebil');
   fn(iid, car, 'latitude', 'Servicebil latitud', 'obj/gps/1/lat', { format: '%.5f', 'dashboard.tracker': 'Fordon' });
@@ -778,6 +786,7 @@ async function api(req, res, url) {
     if (m === 'DELETE') { schedules.splice(schedules.indexOf(s), 1); log(`schedule ${s.id}`); changed(); return send(res, 200, { message: 'Deleted' }); }
   }
   if (p === '/api/v2/installationinfo') return send(res, 200, installations.filter((i) => assignedTo(me, i.id)).map(({ id, name, client_id, organization_id, capabilities, assigned, notes }) => ({ id, name, client_id, organization_id, capabilities, assigned, notes })));
+  if (p === '/api/v2/installation' && m === 'GET') return send(res, 200, installations.filter((i) => assignedTo(me, i.id)).map(({ id, name, client_id, organization_id, notes, meta }) => ({ id, name, client_id, organization_id, notes, meta: meta || {} })));
   if (seg[2] === 'installation') {
     const i = installations.find((x) => x.id === Number(seg[3]));
     if (!i) return send(res, 404, { message: 'Not found' });

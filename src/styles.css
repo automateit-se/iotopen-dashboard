@@ -203,6 +203,21 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .inst > span { display: grid; }
 .inst svg { color: var(--accent); }
 .inst > .grow { min-width: 0; }
+.inst-wrap { position: relative; display: grid; }
+.inst-wrap > .inst { padding-bottom: 20px; }
+.inst-title { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inst-fav { position: absolute; right: 8px; bottom: 6px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.inst-fav svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.inst-fav:hover { color: var(--accent); background: var(--surface-2); }
+.inst-fav.on { color: #f59e0b; }
+.inst-fav.on svg { fill: currentColor; }
+.inst-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 16px; }
+.inst-chips button { font-size: 12.5px; padding: 4px 9px; }
+.inst-count { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.inst-sort { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.inst-sort select { width: auto; }
+.inst-section + .inst-section { margin-top: 22px; }
+.inst-section h2 { font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 10px; }
 /* edge client status on an installation card, as in App Management */
 .inst > .edge-state, .edge-state { align-self: flex-start; flex: none; display: inline-flex; white-space: nowrap; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 99px; }
 .edge-state .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
