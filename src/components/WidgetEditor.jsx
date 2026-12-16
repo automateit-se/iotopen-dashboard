@@ -10,7 +10,7 @@ import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
 import { AGGR_METHODS } from '../lib/history.js';
 import { CHART_STYLES, chartStyle } from '../lib/buckets.js';
 import { STATUS_META, STATUS_TEXT, parseLimits } from '../lib/status.js';
-import { FUNCTION_WIDGETS, DEVICE_WIDGETS, DEFAULT_LAYOUT, OBJ_META, WIDTH_OPTIONS, HALF_HEIGHT_TYPES, heightOptions, writeTopic, onOffTopics, controlTopic, topicKeys, isHidden, stateColorKey, widgetTypes, WIDGET_LABEL, SERIES_COLORS, fnName, safeColor, unitOf, isDiscrete, writeObjectMeta } from '../lib/dashboard.js';
+import { FUNCTION_WIDGETS, DEVICE_WIDGETS, DEFAULT_LAYOUT, OBJ_META, WIDTH_OPTIONS, HALF_HEIGHT_TYPES, heightOptions, writeTopic, onOffTopics, controlTopic, topicKeys, isHidden, stateColorKey, widgetTypes, WIDGET_LABEL, seriesColors, fnName, safeColor, unitOf, isDiscrete, writeObjectMeta } from '../lib/dashboard.js';
 import { SPARK_RANGES } from '../lib/sparkline.js';
 
 const TRAIL_CHOICES = [5, 15, 30, 60, 120, 300, 600];
@@ -48,7 +48,9 @@ function MoreFunctions({ obj, raw, more, setMore, series, setSeries, q, setQ }) 
     .filter((f) => more.includes(f.id) || !needle || [fnName(f), f.type, f.meta?.topic_read].some((s) => String(s || '').toLowerCase().includes(needle)))
     .sort((a, b) => (more.includes(b.id) - more.includes(a.id)) || fnName(a).localeCompare(fnName(b), 'sv'));
   const ids = [obj.id, ...more];
-  const fallbackOf = (f) => safeColor(f.meta?.[OBJ_META.color]) || SERIES_COLORS[Math.max(0, ids.indexOf(f.id)) % SERIES_COLORS.length];
+  // the colour each one gets without its own: the same rules as the widget (see seriesColors)
+  const auto = seriesColors(ids.map((id) => raw.functions.find((f) => f.id === id) || { id }), series);
+  const fallbackOf = (f) => auto[Math.max(0, ids.indexOf(f.id))];
   const toggle = (id) => setMore((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
   const units = [...new Set([obj, ...raw.functions.filter((f) => more.includes(f.id))].map((f) => unitOf(f) || '–'))];
   return (

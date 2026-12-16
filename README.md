@@ -418,7 +418,7 @@ Keys are `f:<function id>`, `d:<device id>`, `t:<timeline name>`, `c:<graph name
 | `min_width`  | timeline                     | Minimum event width in percent                                            |
 | `min`, `max` | gauge                        | Scale limits; empty `max` = automatic                                    |
 | `color`      | timeline, multi-series graph, link button, functions with several widgets | Colour for the whole widget          |
-| `series`     | timeline, multi-series graph | Own colour per row/line: `{ "<function id>": "<colour>" }`                |
+| `series`     | timeline, multi-series graph, consumption | Own colour per row/line/bar: `{ "<function id>": "<colour>" }`. Without one: the function's `dashboard.color` unless an earlier series already has it (e.g. several producers all orange), else the next free colour of the series palette |
 | `url`, `label`, `newTab`, `icon` | link button | Address (http/https), button text (empty = the domain), open in a new tab, icon |
 | `target_page` | link button | Page id the button goes to, instead of `url` |
 | `type`, `ref` | extra widget | Widget type and the function (`f:<id>`) or device (`d:<id>`) it shows |

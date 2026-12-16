@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { normTopic } from '../../api/lynx.js';
 import { formatValue } from '../../lib/format.js';
 import { loadHistory, aggrLabel } from '../../lib/history.js';
-import { fnName, OBJ_META, SERIES_COLORS, SERIES_COLORS_DARK, safeColor } from '../../lib/dashboard.js';
+import { fnName, SERIES_COLORS, SERIES_COLORS_DARK, seriesColors } from '../../lib/dashboard.js';
 import { RangePicker, ZoomSurface, useTimeWindow, fmtAxis, fmtWhen } from './RangePicker.jsx';
 import { statusOf, staleProps } from '../../lib/status.js';
 import { chartScale } from '../../lib/scale.js';
@@ -58,8 +58,10 @@ export function MultiChartWidget({ w, ctx, iid, single = false }) {
   const [hover, setHover] = useState(null);
   const dark = useDark();
   const palette = dark ? SERIES_COLORS_DARK : SERIES_COLORS;
-  // own colour per line (layout "series") first, then the function's dashboard.color, then the series palette
-  const colorOf = (f, i) => (single ? 'var(--tile-color)' : safeColor(w.layout.series?.[f.id]) || safeColor(f.meta?.[OBJ_META.color]) || palette[i % palette.length]);
+  // own colour per line (layout "series") first, then the function's dashboard.color unless an earlier line has it,
+  // then the series palette (see seriesColors)
+  const colors = seriesColors(fns, w.layout.series, palette);
+  const colorOf = (f, i) => (single ? 'var(--tile-color)' : colors[i]);
 
   const quiet = useQuietReload(ctx.dataVersion);
   useEffect(() => {

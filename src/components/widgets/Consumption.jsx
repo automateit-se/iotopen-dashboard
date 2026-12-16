@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { normTopic } from '../../api/lynx.js';
 import { loadBuckets } from '../../lib/history.js';
-import { unitOf, fnName, consumptionFunctions, OBJ_META, SERIES_COLORS, SERIES_COLORS_DARK, safeColor } from '../../lib/dashboard.js';
+import { unitOf, fnName, consumptionFunctions, SERIES_COLORS, SERIES_COLORS_DARK, seriesColors } from '../../lib/dashboard.js';
 import { bucketsFor, consumptionPer } from '../../lib/periods.js';
 import { useSize } from './Tracker.jsx';
 import { useDark } from './MultiChart.jsx';
@@ -51,8 +51,10 @@ export function ConsumptionWidget({ w, ctx, iid }) {
   const topicKey = topics.join('|');
   const dark = useDark();
   const palette = dark ? SERIES_COLORS_DARK : SERIES_COLORS;
-  // one function: the tile colour; several: own colour (layout "series"), dashboard.color, then the series palette
-  const colorOf = (f, i) => (multi ? safeColor(w.layout.series?.[f.id]) || safeColor(f.meta?.[OBJ_META.color]) || palette[i % palette.length] : 'var(--tile-color)');
+  // one function: the tile colour; several: own colour (layout "series"), dashboard.color unless an earlier one has
+  // it, then the series palette (see seriesColors)
+  const colors = seriesColors(fns, w.layout.series, palette);
+  const colorOf = (f, i) => (multi ? colors[i] : 'var(--tile-color)');
   // what was read, for which topics: a just-edited widget shows nothing until its new functions are read
   const [loaded, setLoaded] = useState(null); // { key, list: per function { points, aggregated, capped } }
   const data = loaded?.key === topicKey ? loaded.list : null;
