@@ -6,7 +6,6 @@ import { candidates, isHidden, fitsType, devName as deviceName, WIDGET_LABEL, FI
 import { formatValue } from '../lib/format.js';
 import { isMediaDevice } from '../lib/media.js';
 import { isThermostatDevice } from '../lib/thermostat.js';
-import { roleOf } from '../lib/energy.js';
 
 // the miniatures under the hint: what can be made from a function or device
 const THUMBS = ['value', 'chart', 'gauge', 'switch', 'status', 'number', 'button', 'consumption', 'sum', 'card', 'media', 'thermostat', 'mode', 'schedule', 'heatmap', 'spotprice'];
@@ -23,7 +22,7 @@ const FINE_POINTER = typeof window !== 'undefined' && !!window.matchMedia?.('(ho
  * Lists functions and devices, grouped per device; a function that already has widgets can get another type: click a device to open it and pick one of its
  * functions (or the whole device as a card, or as a media player when it has media functions). Search and the miniatures narrow the list.
  */
-export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMqtt, onNewText, onNewImage, onNewEnergy, onNewKpi, onClose }) {
+export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMqtt, onNewText, onNewImage, onNewEnergy, onNewKpi, flowShown, onClose }) {
   const [q, setQ] = useState('');
   const [type, setType] = useState('');
   const [open, setOpen] = useState(() => new Set());
@@ -104,7 +103,7 @@ export function AddWidget({ raw, valueOf, onPick, onNewGroup, onNewLink, onNewMq
           <Icon name="map" size={16} /> Ny karta (Tracker) med position och spår
         </button>
         <button type="button" className="btn block-left" onClick={onNewEnergy}>
-          <Icon name="bolt" size={16} /> {(raw?.functions || []).some(roleOf) ? 'Energiflödet: sol, vind, nät, batteri och fastigheten' : 'Nytt energiflöde: sol, vind, nät, batteri och fastigheten'}
+          <Icon name="bolt" size={16} /> {flowShown ? 'Energiflödet: sol, vind, nät, batteri och fastigheten' : 'Nytt energiflöde: sol, vind, nät, batteri och fastigheten'}
         </button>
         <button type="button" className="btn block-left" onClick={onNewKpi}>
           <Icon name="chart" size={16} /> Nyckeltal energi: energi, effekttoppar, spotpris och batteri

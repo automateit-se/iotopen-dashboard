@@ -287,7 +287,9 @@ export default function Dashboard({ iid, pageId = '' }) {
     await editLayout((cur) => {
       const all = { ...cur.widgets };
       widgets.forEach((w, i) => (all[w.key] = { ...(all[w.key] || {}), order: i }));
-      all[ENERGY_KEY] = { ...(all[ENERGY_KEY] || { order: widgets.length, ...pageField }), ...params };
+      // a removed widget comes back as a new one: last on the page shown
+      const prev = all[ENERGY_KEY]?.removed ? null : all[ENERGY_KEY];
+      all[ENERGY_KEY] = { ...(prev || { order: widgets.length, ...pageField }), ...params };
       for (const [p, v] of Object.entries(all[ENERGY_KEY])) if (v === '' || v === undefined || v === null) delete all[ENERGY_KEY][p];
       return { ...cur, widgets: all };
     });
@@ -295,11 +297,12 @@ export default function Dashboard({ iid, pageId = '' }) {
     await reload({ quiet: true });
   };
 
+  // only the widget goes: the roles and signs stay on the functions (an integration may have set them)
   const onRemoveEnergy = async () => {
-    for (const f of raw.functions) if (roleOf(f)) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: '', ...(f.meta?.[SIGN_META] ? { [SIGN_META]: '' } : {}) });
     await editLayout((cur) => {
       const all = { ...cur.widgets };
-      delete all[ENERGY_KEY];
+      const old = all[ENERGY_KEY] || {};
+      all[ENERGY_KEY] = { removed: true, ...(old.invert ? { invert: old.invert } : {}) };
       return { ...cur, widgets: all };
     });
     setEnergyEditor(false);
@@ -319,7 +322,8 @@ export default function Dashboard({ iid, pageId = '' }) {
     await editLayout((cur) => {
       const all = { ...cur.widgets };
       widgets.forEach((w, i) => (all[w.key] = { ...(all[w.key] || {}), order: i }));
-      all[KPI_KEY] = { ...(all[KPI_KEY] || { order: widgets.length, ...pageField }), ...params };
+      const prev = all[KPI_KEY]?.removed ? null : all[KPI_KEY];
+      all[KPI_KEY] = { ...(prev || { order: widgets.length, ...pageField }), ...params };
       for (const [p, v] of Object.entries(all[KPI_KEY])) if (v === '' || v === undefined || v === null) delete all[KPI_KEY][p];
       return { ...cur, widgets: all };
     });
@@ -327,11 +331,11 @@ export default function Dashboard({ iid, pageId = '' }) {
     await reload({ quiet: true });
   };
 
+  // only the widget goes: the meters keep their roles
   const onRemoveKpi = async () => {
-    for (const f of raw.functions) if (counterOf(f)) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: '' });
     await editLayout((cur) => {
       const all = { ...cur.widgets };
-      delete all[KPI_KEY];
+      all[KPI_KEY] = { removed: true };
       return { ...cur, widgets: all };
     });
     setKpiEditor(false);
@@ -755,6 +759,7 @@ export default function Dashboard({ iid, pageId = '' }) {
       {adding && raw && (
         <AddWidget
           raw={raw}
+          flowShown={widgets.some((w) => w.kind === 'energy')}
           valueOf={ctx.valueOf}
           onClose={() => setAdding(false)}
           onNewGroup={(group) => {
