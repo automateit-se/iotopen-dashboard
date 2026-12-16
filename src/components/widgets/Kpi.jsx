@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { normTopic } from '../../api/lynx.js';
 import { loadBuckets } from '../../lib/history.js';
-import { unitOf, isHidden } from '../../lib/dashboard.js';
+import { unitOf, isHidden, devName } from '../../lib/dashboard.js';
 import { energyFunctions } from '../../lib/energy.js';
 import { staleReason } from '../../lib/fresh.js';
 import { config } from '../../api/config.js';
@@ -18,6 +18,12 @@ import {
   sumSeries,
   pricesPer,
   computeKpi,
+  ratedPower,
+  isPowerProduced,
+  powerEnergyPer,
+  checkProducer,
+  missingOf,
+  producerKpi,
   formatEnergy,
   formatKw,
   formatShare,
@@ -64,6 +70,7 @@ export function KpiWidget({ w, ctx, iid }) {
   const counters = useMemo(() => counterFunctions(ctx.raw?.functions, isHidden), [ctx.raw]);
   const spot = useMemo(() => spotFunction(ctx.raw?.functions, w.layout.spot), [ctx.raw, w.layout.spot]);
   const battery = useMemo(() => batteries(ctx.raw?.devices), [ctx.raw]);
+  const rated = useMemo(() => ratedPower(ctx.raw?.devices), [ctx.raw]);
   const socFns = useMemo(() => energyFunctions(ctx.raw?.functions, isHidden).soc, [ctx.raw]);
   // the battery level now: silent functions and values older than an edge outage are left out
   const why = staleReason(ctx, config.local);
@@ -81,7 +88,8 @@ export function KpiWidget({ w, ctx, iid }) {
   const fnKey = Object.entries(counters)
     .map(([r, l]) => `${r}:${l.map((f) => f.id).join('+')}`)
     .join(',');
-  const key = `${period}|${fnKey}|${spot?.id ?? ''}`;
+  const ratedKey = [...rated].map(([id, kw]) => `${id}=${kw}`).join(',');
+  const key = `${period}|${fnKey}|${spot?.id ?? ''}|${ratedKey}`;
 
   useEffect(() => {
     if (!quiet()) setData((d) => (d?.key === key ? d : null));
@@ -91,20 +99,46 @@ export function KpiWidget({ w, ctx, iid }) {
     const buckets = kpiBuckets(range);
     const client = ctx.inst?.client_id;
     const load = async () => {
-      // all meters at the same time
-      const one = async (f) => {
+      // all meters at the same time. A produced power function: the energy is estimated from the mean per hour
+      const one = async (f, role) => {
         const topic = normTopic(f.meta?.topic_read);
         if (!topic) return null;
+        const unit = unitOf(f);
+        if (role === 'produced' && isPowerProduced(f, unit)) {
+          const d = await loadBuckets(iid, client, topic, range.from, range.to, 'avg', range.interval);
+          return { f, power: true, per: powerEnergyPer(buckets, d.points, unit, range.to) };
+        }
         const d = await loadBuckets(iid, client, topic, range.from, range.to, 'last', range.interval, { before: true });
-        const pts = d.points.map((p) => ({ ts: p.ts, value: toKwh(unitOf(f), p.value) })).filter((p) => p.value !== null);
-        return energyPer(buckets, pts);
+        const pts = d.points.map((p) => ({ ts: p.ts, value: toKwh(unit, p.value) })).filter((p) => p.value !== null);
+        return { f, power: false, per: energyPer(buckets, pts) };
       };
       const roles = Object.entries(counters);
-      const loaded = await Promise.all(roles.map(([, list]) => Promise.all(list.map(one))));
+      const loaded = await Promise.all(roles.map(([role, list]) => Promise.all(list.map((f) => one(f, role)))));
       const series = {};
+      const produced = { estimated: false, missing: 0, bad: 0, devices: new Map() };
       roles.forEach(([role], i) => {
-        const per = loaded[i].filter(Boolean);
-        if (per.length) series[role] = sumSeries(per);
+        const got = loaded[i].filter(Boolean);
+        if (role === 'produced') {
+          // each producer checked against its rated power (producer.power_kw on its device)
+          for (const g of got) {
+            const dev = String(g.f.meta?.device_id ?? '');
+            const kw = rated.get(dev) ?? null;
+            if (g.power) {
+              produced.estimated = true;
+              produced.missing = Math.max(produced.missing, missingOf(g.per, buckets, range.to));
+            }
+            const c = checkProducer(g.per, buckets, kw, range.to);
+            g.per = c.series;
+            produced.bad += c.bad;
+            if (kw) produced.devices.set(dev, [...(produced.devices.get(dev) || []), g.per]);
+          }
+        }
+        if (got.length) series[role] = sumSeries(got.map((g) => g.per));
+      });
+      const producers = [...produced.devices].map(([dev, list]) => {
+        const device = (ctx.raw?.devices || []).find((d) => String(d.id) === dev);
+        const kpi = producerKpi({ series: sumSeries(list), buckets, rated: rated.get(dev), now: range.to, hourly: range.hourly });
+        return { id: dev, name: device ? devName(device) : `Enhet ${dev}`, rated: rated.get(dev), kpi };
       });
       let prices = null;
       const pu = priceUnit(unitOf(spot));
@@ -113,7 +147,7 @@ export function KpiWidget({ w, ctx, iid }) {
         const d = await loadBuckets(iid, client, topic, range.from, range.to, 'avg', '1h');
         prices = pricesPer(buckets, d.points, pu.factor);
       }
-      return { key, range, buckets, series, prices, currency: pu.currency };
+      return { key, range, buckets, series, prices, currency: pu.currency, produced, producers };
     };
     load()
       .then((d) => alive && setData(d))
@@ -134,6 +168,9 @@ export function KpiWidget({ w, ctx, iid }) {
   const e = k?.energy;
   const m = k?.money;
   const b = k?.battery;
+  const prod = shown?.produced;
+  const unitText = shown?.range.hourly ? 'h' : 'dygn';
+  const prodNote = prod && [prod.missing > 0 ? `Effekten saknar data för ${prod.missing} ${unitText}.` : '', prod.bad > 0 ? `${prod.bad} ${unitText} med orimlig effekt (utanför märkeffekten) räknas inte med.` : ''].filter(Boolean).join(' ');
 
   return (
     <div className="w-kpi">
@@ -149,14 +186,30 @@ export function KpiWidget({ w, ctx, iid }) {
       </div>
       {k && (
         <div className="kpi-groups">
-          <Group title="Energi">
+          <Group title="Energi" note={prodNote}>
             {has('bought') && <Row label="Köpt" value={formatEnergy(e.bought)} />}
             {has('sold') && <Row label="Sålt" value={formatEnergy(e.sold)} />}
-            {has('produced') && <Row label="Producerat" value={formatEnergy(e.produced)} />}
+            {has('produced') && <Row label="Producerat" value={formatEnergy(e.produced)} sub={prod?.estimated ? 'uppskattat från effekt' : ''} />}
             {e.load !== null && <Row label="Förbrukning" value={formatEnergy(e.load)} sub="beräknad" />}
-            {e.selfSufficiency !== null && <Row label="Självförsörjning" value={formatShare(e.selfSufficiency)} sub="ej köpt av förbrukningen" />}
+            {e.selfSufficiency !== null && <Row label="Självförsörjning" value={formatShare(e.selfSufficiency)} sub="egen produktion av förbrukningen" />}
             {e.selfUse !== null && <Row label="Egenanvändning" value={formatShare(e.selfUse)} sub="ej såld av produktionen" />}
           </Group>
+          {shown.producers.length > 0 && (
+            <Group title="Producenter" note="Kapacitetsfaktor: energin jämfört med märkeffekten under timmarna med data.">
+              {shown.producers.map((p) => (
+                <Row
+                  key={p.id}
+                  label={p.name}
+                  value={p.kpi ? formatEnergy(p.kpi.energy) : '-'}
+                  sub={
+                    p.kpi
+                      ? [`kapacitetsfaktor ${formatShare(p.kpi.factor)} av ${formatKw(p.rated)}`, p.kpi.peak ? `högsta timme ${formatKw(p.kpi.peak.kw)} (${formatShare(p.kpi.peakShare)})` : ''].filter(Boolean).join(', ')
+                      : `${formatKw(p.rated)}, inga värden`
+                  }
+                />
+              ))}
+            </Group>
+          )}
           {(has('bought') || has('sold')) && (
             <Group title="Effekttoppar" note={!k.peaks ? hourlyNote : 'Medeleffekt per timme.'}>
               {k.peaks && has('bought') && <Row label="Högsta timme köpt" value={formatKw(k.peaks.bought?.kw)} sub={k.peaks.bought ? formatHour(k.peaks.bought.at) : ''} />}
@@ -181,7 +234,8 @@ export function KpiWidget({ w, ctx, iid }) {
               {has('charged') && <Row label="Laddat" value={formatEnergy(b.charged)} />}
               {has('discharged') && <Row label="Urladdat" value={formatEnergy(b.discharged)} />}
               {b.cycles !== null && <Row label="Cykler" value={formatCycles(b.cycles)} sub="urladdat / användbar kapacitet" />}
-              {b.efficiency !== null && <Row label="Verkningsgrad" value={formatShare(b.efficiency)} sub="urladdat / laddat" />}
+              {b.ratio !== null && <Row label="Urladdat / laddat" value={formatShare(b.ratio)} sub="kvot för perioden, påverkas av laddnivån" />}
+              {b.net !== null && (Math.abs(b.net) < 0.05 ? <Row label="Netto" value={formatEnergy(0)} sub="lika mycket laddat som urladdat" /> : b.net > 0 ? <Row label="Netto ur batteriet" value={formatEnergy(b.net)} sub="mer urladdat än laddat" /> : <Row label="Netto in i batteriet" value={formatEnergy(-b.net)} sub="mer laddat än urladdat" />)}
               {b.energyNow !== null && <Row label="Energi nu" value={formatEnergy(b.energyNow)} sub={`användbart ${formatEnergy(b.usableNow)}`} />}
               {b.peakKw !== null && <Row label="Högsta timeffekt" value={formatKw(b.peakKw)} sub={b.peakShare !== null ? `${formatShare(b.peakShare)} av ${formatKw(b.power)}` : ''} />}
             </Group>

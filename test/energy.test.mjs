@@ -34,7 +34,7 @@ test('the flow: sun and battery cover the load, the rest is sold', () => {
   assert.equal(f.wind, null);
   assert.equal(f.loadMeasured, false);
   assert.equal(f.load, 2.5); // 6 - 1.5 sold - 2 into the battery
-  assert.equal(f.selfShare, 1);
+  assert.equal(f.ownShare, 1); // (6 - 1.5 sold) / 2.5, at most 100 %
 });
 
 test('the flow: a measured load, buying, and a meter counted the other way', () => {
@@ -44,7 +44,7 @@ test('the flow: a measured load, buying, and a meter counted the other way', () 
   assert.equal(f.battery, 1); // inverted: charging
   assert.equal(f.load, 5);
   assert.equal(f.loadMeasured, true);
-  assert.equal(f.selfShare, 0.4); // 3 of 5 bought
+  assert.equal(f.ownShare, null); // no source: the battery only moves energy in time
 });
 
 test('several functions of a role are added; several batteries give the mean level', () => {
@@ -59,7 +59,7 @@ test('several functions of a role are added; several batteries give the mean lev
 test('nothing known: no load', () => {
   const f = flowNow(energyFunctions([fn(1, 'soc', '%')]), () => 50, unitOf);
   assert.equal(f.load, null);
-  assert.equal(f.selfShare, null);
+  assert.equal(f.ownShare, null);
 });
 
 test('rows: sources and bought on the left, use, sold and battery on the right', () => {
@@ -126,7 +126,7 @@ test('flowNow leaves out stale functions and marks the worked-out load incomplet
   assert.equal(f.battery, 10); // the stale one is left out
   assert.equal(f.load, 390);
   assert.equal(f.incomplete, true);
-  assert.equal(f.selfShare, null);
+  assert.equal(f.ownShare, null);
   assert.deepEqual(f.stale.wind.map((x) => x.id), [1]);
   const { left, right } = flowRows(by, f);
   assert.equal(left.find((r) => r.key === 'wind').kw, null);
@@ -141,4 +141,32 @@ test('flowNow without stale functions is complete', () => {
   assert.equal(f.incomplete, false);
   assert.deepEqual(f.stale, {});
   assert.equal(flowRows(by, f).right[0].label, 'Förbrukning (beräknad)');
+});
+
+test('a source drawing power counts as load; the own share leaves out the battery and what is sold', () => {
+  const by = energyFunctions([fn(1, 'wind', 'kW'), fn(2, 'solar', 'kW'), fn(3, 'grid', 'kW'), fn(4, 'battery', 'kW')]);
+  // the turbine draws 5 kW, the sun gives 4, 20 is bought and the battery gives 10
+  const f = flowNow(by, (x) => ({ 1: -5, 2: 4, 3: 20, 4: -10 })[x.id], unitOf);
+  assert.equal(f.load, 34); // 4 + 20 + 10 (the turbine's 5 kW is part of the load, bought with the rest)
+  assert.equal(f.ownShare, 4 / 34);
+  assert.equal(f.produced, 14);
+  // selling: what goes out is not own use
+  const g = flowNow(by, (x) => ({ 1: 30, 2: 0, 3: -10, 4: 0 })[x.id], unitOf);
+  assert.equal(g.load, 20);
+  assert.equal(g.ownShare, 1);
+  const h = flowNow(by, (x) => ({ 1: 6, 2: 0, 3: 14, 4: 0 })[x.id], unitOf);
+  assert.equal(h.ownShare, 0.3);
+});
+
+test('rated power per source row, from producer.power_kw on the devices', async () => {
+  const { ratedPower, ratedOf } = await import('../src/lib/energy.js');
+  const rated = ratedPower([{ id: 7, meta: { 'producer.power_kw': '150' } }, { id: 8, meta: { 'producer.power_kw': '2,5' } }, { id: 9, meta: { 'producer.power_kw': '0' } }, { id: 10, meta: {} }]);
+  assert.deepEqual([...rated], [['7', 150], ['8', 2.5]]);
+  const on = (id, role, dev) => fn(id, role, 'kW', { device_id: dev });
+  // two functions on one device count once; a device without rated power adds nothing
+  assert.equal(ratedOf([on(1, 'wind', 7), on(2, 'wind', 7), on(3, 'wind', 8), on(4, 'wind', 10)], rated), 152.5);
+  assert.equal(ratedOf([on(4, 'wind', 10)], rated), null);
+  const by = energyFunctions([on(1, 'wind', 7), on(5, 'solar', 10)]);
+  const { left } = flowRows(by, flowNow(by, () => 6, unitOf), rated);
+  assert.deepEqual(left.map((r) => [r.key, r.rated]), [['solar', null], ['wind', 150]]);
 });

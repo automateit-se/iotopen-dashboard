@@ -3,30 +3,57 @@
 // from React, so it can be tested without a browser.
 //
 // The meter readings are functions with dashboard.energy = bought, sold, produced, charged or discharged (kWh
-// counters; several with the same role are added up). The battery's size is metadata on its device(s):
+// counters; several with the same role are added up). A function whose dashboard.energy is a role in the energy flow
+// (e.g. a wind turbine's power, wind) has its role here in dashboard.kpi instead. The battery's size is metadata on its device(s):
 // battery.capacity_kwh, battery.power_kw, battery.soc_min and battery.soc_max (%), summed over all devices that have
-// battery.capacity_kwh.
+// battery.capacity_kwh. A producer's rated power is producer.power_kw on its device.
+//
+// A producer without a meter reading can have a power function (W, kW, MW) as produced: its energy is estimated from
+// IoT Open's averages per hour (per day for a year), the mean kW times the hours.
 
-import { ENERGY_META, suggestByTopic } from './energy.js';
+import { ENERGY_META, PRODUCER_META, suggestByTopic, isPowerUnit, toKw, ratedPower } from './energy.js';
 import { periodStart, consumptionPer } from './periods.js';
 
+export { PRODUCER_META, ratedPower };
 export const KPI_KEY = 'e:kpi';
+export const KPI_META = 'dashboard.kpi';
 const HOUR = 3600;
 
 export const COUNTERS = [
   { id: 'bought', label: 'Köpt från nätet', help: 'Mätarställning i kWh för el köpt från nätet, t.ex. Köpt el (grid/bought)' },
   { id: 'sold', label: 'Sålt till nätet', help: 'Mätarställning i kWh för el såld till nätet, t.ex. Såld el (grid/sold)' },
-  { id: 'produced', label: 'Egen produktion', help: 'Mätarställning i kWh för egen produktion, t.ex. Solproduktion (pv/energy) och Total produktion (production/energy). Flera summeras' },
+  { id: 'produced', label: 'Egen produktion', help: 'Mätarställning i kWh för egen produktion, t.ex. Solproduktion (pv/energy) och Total produktion (production/energy). Saknas en mätarställning går det att välja effekten (W eller kW): energin uppskattas då från medeleffekten per timme. Flera summeras' },
   { id: 'charged', label: 'Laddat in i batteriet', help: 'Mätarställning i kWh för energi in i batteriet, t.ex. Laddat i batterierna (battery/charged). Välj anläggningens, inte varje växelriktares, annars räknas batteriet dubbelt' },
   { id: 'discharged', label: 'Urladdat ur batteriet', help: 'Mätarställning i kWh för energi ut ur batteriet, t.ex. Urladdat ur batterierna (battery/discharged)' },
 ];
 export const COUNTER_IDS = COUNTERS.map((c) => c.id);
 
-/** The counter role of a function, or ''. */
-export const counterOf = (fn) => {
-  const r = String(fn?.meta?.[ENERGY_META] || '').trim().toLowerCase();
+const counterIn = (fn, key) => {
+  const r = String(fn?.meta?.[key] || '').trim().toLowerCase();
   return COUNTER_IDS.includes(r) ? r : '';
 };
+
+/** The counter role of a function: its dashboard.energy, else its dashboard.kpi; or ''. */
+export const counterOf = (fn) => counterIn(fn, ENERGY_META) || counterIn(fn, KPI_META);
+
+/**
+ * The metadata that gives a function the counter role `want` ('' = none): dashboard.kpi when its dashboard.energy is a
+ * role in the energy flow (left alone), else dashboard.energy (any other value kept when it gets no role). Only
+ * the keys that change: { key: value, '' deletes }.
+ */
+export function counterMeta(fn, want, flowRole) {
+  const out = {};
+  const energy = String(fn?.meta?.[ENERGY_META] || '');
+  const kpi = String(fn?.meta?.[KPI_META] || '');
+  if (flowRole) {
+    if (kpi !== want) out[KPI_META] = want;
+    return out;
+  }
+  const next = want || (counterIn(fn, ENERGY_META) ? '' : energy);
+  if (next !== energy) out[ENERGY_META] = next;
+  if (kpi) out[KPI_META] = '';
+  return out;
+}
 
 /** Functions per counter role (visible ones only when `isHidden` is given). */
 export function counterFunctions(functions, isHidden = () => false) {
@@ -54,6 +81,12 @@ export const isEnergyUnit = (unit) => /^[kKmM]?Wh$/.test(String(unit || '').trim
 
 /** Whether a function is a meter reading: of type energy, or in Wh, kWh or MWh. */
 export const isMeter = (fn, unit) => String(fn?.type || '').trim().toLowerCase() === 'energy' || isEnergyUnit(unit);
+
+/** Whether a function can be produced: a meter reading, or power that the energy is estimated from. */
+export const isProducedOption = (fn, unit) => isMeter(fn, unit) || isPowerUnit(unit);
+
+/** Whether a produced function is power (the energy is estimated), not a meter reading. */
+export const isPowerProduced = (fn, unit) => !isMeter(fn, unit) && isPowerUnit(unit);
 
 // Common topic ends for the meters' roles, for "Föreslå".
 export const KPI_TOPICS = { bought: ['/grid/bought'], sold: ['/grid/sold'], produced: ['/pv/energy', '/production/energy'], charged: ['/battery/charged'], discharged: ['/battery/discharged'] };
@@ -144,6 +177,68 @@ export function kpiBuckets(range) {
 /** Energy per bucket (kWh, null = no reading) from meter readings already in kWh. */
 export const energyPer = (buckets, points) => consumptionPer(buckets, points, 'counter');
 
+/** A bucket's hours up to now (the current one is not over). */
+const hoursOf = (b, now) => Math.max(0, Math.min(b.to, now) - b.from) / HOUR;
+
+/**
+ * Energy per bucket (kWh, null = no average) from a power function's averages per bucket (avg per hour or day in its
+ * unit): the mean kW times the bucket's hours up to now. Below 0 when the producer drew power; see checkProducer.
+ */
+export function powerEnergyPer(buckets, points, unit, now) {
+  const sums = buckets.map(() => [0, 0]);
+  for (const p of points || []) {
+    const kw = toKw(unit, p.value);
+    if (kw === null) continue;
+    const i = buckets.findIndex((b) => p.ts >= b.from && p.ts < b.to);
+    if (i < 0) continue;
+    sums[i][0] += kw;
+    sums[i][1] += 1;
+  }
+  return buckets.map((b, i) => (sums[i][1] ? (sums[i][0] / sums[i][1]) * hoursOf(b, now) : null));
+}
+
+const MARGIN = 1.05; // a producer may give a little more than its rated power
+
+/**
+ * A producer's energy per bucket made plausible: a bucket with more than the rated power on average, or drawing more
+ * than it, is left out (null) and counted in `bad`. What the producer drew is load, not negative production: 0.
+ */
+export function checkProducer(series, buckets, rated, now) {
+  let bad = 0;
+  const out = (series || []).map((v, i) => {
+    if (v === null || v === undefined) return null;
+    const max = rated > 0 ? rated * hoursOf(buckets[i], now) * MARGIN : Infinity;
+    if (v > max || v < -max) {
+      bad += 1;
+      return null;
+    }
+    return Math.max(0, v);
+  });
+  return { series: out, bad };
+}
+
+/** The buckets that are over but have no value: hours (days for a year) without data. */
+export const missingOf = (series, buckets, now) => (series || []).filter((v, i) => (v === null || v === undefined) && buckets[i].to <= now).length;
+
+/**
+ * A producer's key figures: energy, kapacitetsfaktor (the energy compared with the rated power over the hours with
+ * data) and the highest hour compared with the rated power (hourly only). null without any value.
+ */
+export function producerKpi({ series, buckets, rated, now, hourly = true }) {
+  let energy = 0;
+  let hours = 0;
+  let peak = null;
+  (series || []).forEach((v, i) => {
+    if (v === null || v === undefined) return;
+    const h = hoursOf(buckets[i], now);
+    energy += v;
+    hours += h;
+    if (hourly && h > 0 && (!peak || v / h > peak.kw)) peak = { kw: v / h, at: buckets[i].from };
+  });
+  if (!hours) return null;
+  return { energy, hours, factor: rated > 0 ? energy / (rated * hours) : null, peak, peakShare: peak && rated > 0 ? peak.kw / rated : null };
+}
+
 /** Several series added up per bucket (null where all are null); null for no series. */
 export function sumSeries(list) {
   if (!list?.length) return null;
@@ -213,7 +308,9 @@ export function computeKpi({ series = {}, buckets, hourly = true, prices = null,
   if (t.bought !== null || t.produced !== null) {
     energy.load = Math.max(0, (t.produced || 0) + (t.bought || 0) - (t.sold || 0) - ((t.charged || 0) - (t.discharged || 0)));
   }
-  if (energy.load > 0 && t.bought !== null) energy.selfSufficiency = clamp01(1 - t.bought / energy.load);
+  // the own production that is not sold, of the load. The battery only moves energy in time: what it gives counts
+  // where it was charged from (production or bought), and is not own production in itself.
+  if (energy.load > 0 && t.produced !== null) energy.selfSufficiency = clamp01((t.produced - (t.sold || 0)) / energy.load);
   if (t.produced > 0 && t.sold !== null) energy.selfUse = clamp01((t.produced - t.sold) / t.produced);
 
   const peaks = hourly && (series.bought || series.sold) ? { bought: peakOf(series.bought, buckets), top3: topHours(series.bought, buckets, 3), sold: peakOf(series.sold, buckets) } : null;
@@ -255,9 +352,13 @@ export function computeKpi({ series = {}, buckets, hourly = true, prices = null,
 
   let bat = null;
   if (battery || t.charged !== null || t.discharged !== null) {
-    bat = { charged: t.charged, discharged: t.discharged, cycles: null, efficiency: null, energyNow: null, usableNow: null, peakKw: null, peakShare: null, capacity: battery?.capacity ?? null, power: battery?.power ?? null };
+    bat = { charged: t.charged, discharged: t.discharged, cycles: null, ratio: null, net: null, energyNow: null, usableNow: null, peakKw: null, peakShare: null, capacity: battery?.capacity ?? null, power: battery?.power ?? null };
     if (battery && t.discharged !== null && battery.usable > 0) bat.cycles = t.discharged / battery.usable;
-    if (t.charged > 0 && t.discharged !== null) bat.efficiency = t.discharged / t.charged;
+    // not an efficiency: within a period it depends as much on the battery level at its start and end as on losses
+    // only with something to compare: at least 1 % of the usable capacity charged (0.1 kWh without battery metadata)
+    const enough = Math.max(0.1, battery?.usable > 0 ? battery.usable / 100 : 0);
+    if (t.charged >= enough && t.discharged !== null) bat.ratio = t.discharged / t.charged;
+    if (t.charged !== null && t.discharged !== null) bat.net = t.discharged - t.charged; // > 0: more out than in
     if (battery && Number.isFinite(soc)) {
       bat.energyNow = (battery.capacity * soc) / 100;
       bat.usableNow = Math.max(0, battery.list.reduce((a, b) => a + (b.capacity * (soc - b.min)) / 100, 0));

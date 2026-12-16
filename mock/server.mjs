@@ -333,8 +333,9 @@ const farm = {};
   farm.solarFn = fn(iid, inverter, 'power', 'Solceller effekt', 'obj/farm/solar/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'solar', 'dashboard.chart': 'Produktion', 'dashboard.color': '#f59e0b' });
   farm.batteryFn = fn(iid, inverter, 'power', 'Batteri effekt', 'obj/farm/battery/power', { unit: 'kW', format: '%.2f kW', 'dashboard.energy': 'battery' });
   farm.socFn = fn(iid, inverter, 'battery', 'Batteri laddnivå', 'obj/farm/battery/soc', { unit: '%', format: '%d %%', min: '0', max: '100', 'dashboard.energy': 'soc', 'dashboard.widget': 'gauge', 'dashboard.nickname': 'Batteri', 'dashboard.icon': 'battery', 'dashboard.color': '#16a34a' });
-  const turbine = dev(iid, 'wind_turbine', 'Vindkraftverk');
-  farm.windFn = fn(iid, turbine, 'power', 'Vindkraft effekt', 'obj/farm/wind/power', { unit: 'kW', format: '%.1f kW', 'dashboard.energy': 'wind', 'dashboard.chart': 'Produktion', 'dashboard.color': '#0ea5e9' });
+  // no meter reading on the turbine: its energy in the key figures is estimated from the power (dashboard.kpi)
+  const turbine = dev(iid, 'wind_turbine', 'Vindkraftverk', { 'producer.power_kw': '5' });
+  farm.windFn = fn(iid, turbine, 'power', 'Vindkraft effekt', 'obj/farm/wind/power', { unit: 'kW', format: '%.1f kW', 'dashboard.energy': 'wind', 'dashboard.kpi': 'produced', 'dashboard.chart': 'Produktion', 'dashboard.color': '#0ea5e9' });
   const genset = dev(iid, 'generator', 'Reservaggregat');
   fn(iid, genset, 'power', 'Reservaggregat effekt', 'obj/farm/backup/power', { unit: 'kW', format: '%.1f kW', 'dashboard.energy': 'backup' });
   const main = dev(iid, 'meter', 'Elmätare huvudcentral');
@@ -345,7 +346,6 @@ const farm = {};
     [main, 'energy/in', 'Köpt energi', 'bought', (ts) => Math.max(0, grid(ts))],
     [main, 'energy/out', 'Såld energi', 'sold', (ts) => Math.max(0, -grid(ts))],
     [inverter, 'solar/energy', 'Solceller energi', 'produced', solar],
-    [turbine, 'wind/energy', 'Vindkraft energi', 'produced', wind],
     [inverter, 'battery/charged', 'Batteri laddat', 'charged', (ts) => Math.max(0, battery(ts))],
     [inverter, 'battery/discharged', 'Batteri urladdat', 'discharged', (ts) => Math.max(0, -battery(ts))],
   ].map(([d, path, name, role, gen]) => ({ gen, total: 2000 + Math.round(Math.random() * 3000), fn: fn(iid, d, 'energy', name, `obj/farm/${path}`, { unit: 'kWh', format: '%.1f kWh', 'dashboard.energy': role }) }));

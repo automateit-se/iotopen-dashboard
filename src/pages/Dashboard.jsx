@@ -8,8 +8,8 @@ import { InstallationSettings } from '../components/InstallationSettings.jsx';
 import { TimelineEditor } from '../components/TimelineEditor.jsx';
 import { EnergyEditor } from '../components/EnergyEditor.jsx';
 import { KpiEditor } from '../components/KpiEditor.jsx';
-import { ENERGY_META, SIGN_META, roleOf } from '../lib/energy.js';
-import { counterOf, KPI_KEY } from '../lib/kpi.js';
+import { ENERGY_META, SIGN_META, PRODUCER_META, roleOf } from '../lib/energy.js';
+import { counterOf, counterMeta, KPI_KEY, KPI_META } from '../lib/kpi.js';
 import { LinkEditor } from '../components/LinkEditor.jsx';
 import { MqttEditor } from '../components/MqttEditor.jsx';
 import { TextEditor } from '../components/TextEditor.jsx';
@@ -282,6 +282,8 @@ export default function Dashboard({ iid, pageId = '' }) {
       const change = {};
       if (next !== cur) change[ENERGY_META] = next;
       if (nextSign !== curSign) change[SIGN_META] = nextSign;
+      // a key figure role in dashboard.energy moves to dashboard.kpi when the function gets a role in the flow
+      if (roles[id] && counterOf(f) && !f.meta?.[KPI_META] && next !== cur) change[KPI_META] = counterOf(f);
       if (Object.keys(change).length) await writeObjectMeta(iid, 'function', f, change);
     }
     await editLayout((cur) => {
@@ -311,13 +313,17 @@ export default function Dashboard({ iid, pageId = '' }) {
 
   /**
    * The key figures: roles = { function id: counter role } as dashboard.energy on each meter (other meters lose
-   * theirs; the energy flow's roles are left alone); label, spot function, period and size under "e:kpi".
+   * theirs; the energy flow's roles are left alone); label, spot function, period and size under "e:kpi"; rated =
+   * { device id: kW or '' } the producers' changed rated power (producer.power_kw, '' deletes it).
    */
-  const onSaveKpi = async (roles, params) => {
+  const onSaveKpi = async (roles, params, rated = {}) => {
+    for (const [id, kw] of Object.entries(rated)) {
+      const d = raw.devices.find((x) => String(x.id) === id);
+      if (d) await writeObjectMeta(iid, 'device', d, { [PRODUCER_META]: kw });
+    }
     for (const f of raw.functions) {
-      const cur = String(f.meta?.[ENERGY_META] || '');
-      const next = roles[String(f.id)] || (counterOf(f) ? '' : cur);
-      if (next !== cur) await writeObjectMeta(iid, 'function', f, { [ENERGY_META]: next });
+      const change = counterMeta(f, roles[String(f.id)] || '', roleOf(f));
+      if (Object.keys(change).length) await writeObjectMeta(iid, 'function', f, change);
     }
     await editLayout((cur) => {
       const all = { ...cur.widgets };

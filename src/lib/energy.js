@@ -9,6 +9,8 @@
 export const ENERGY_META = 'dashboard.energy';
 export const SIGN_META = 'dashboard.energy_sign';
 export const EXPORT_POSITIVE = 'export_positive';
+// a producer's rated power (kW) on its device, e.g. a wind turbine's 150 kW
+export const PRODUCER_META = 'producer.power_kw';
 
 export const ROLES = [
   { id: 'solar', label: 'Sol', icon: 'sun', color: '#f59e0b', help: 'Effekt från solceller' },
@@ -79,6 +81,35 @@ export const FLOW_TOPICS = { solar: ['/pv/power'], grid: ['/grid/power'], batter
 /** The energy flow's suggestion: { role: [function id, …] }; several are added up (several soc: the mean). */
 export const suggestFlow = (functions, devices) => suggestByTopic(functions, devices, FLOW_TOPICS);
 
+const num = (v) => {
+  if (v === undefined || v === null || String(v).trim() === '') return null;
+  const n = Number(String(v).replace(',', '.'));
+  return Number.isFinite(n) ? n : null;
+};
+
+/** Rated power per device id (kW): the devices with producer.power_kw > 0. */
+export function ratedPower(devices) {
+  const out = new Map();
+  for (const d of devices || []) {
+    const kw = num(d.meta?.[PRODUCER_META]);
+    if (kw > 0) out.set(String(d.id), kw);
+  }
+  return out;
+}
+
+/** The rated power behind functions: summed over their devices (each counted once), null when none has one. */
+export function ratedOf(fns, rated) {
+  const seen = new Set();
+  let s = 0;
+  for (const f of fns || []) {
+    const id = String(f.meta?.device_id ?? '');
+    if (seen.has(id) || !rated.has(id)) continue;
+    seen.add(id);
+    s += rated.get(id);
+  }
+  return seen.size ? s : null;
+}
+
 /** A power value in kW, from the function's unit (W, kW or MW; no unit = kW). */
 export function toKw(unit, value) {
   const n = Number(value);
@@ -95,8 +126,9 @@ export function toKw(unit, value) {
  * `invert` the layout's older roles counted the other way ({ grid: true }); a function's own dashboard.energy_sign
  * goes first. `stale(fn)` is a reason (e.g. 'offline') when the function's value cannot be trusted right now: it is
  * left out and listed in f.stale = { role: [fn, …] }. Each role is the sum of its functions, null when it has none
- * or none has a fresh value. Without a load function, the load is worked out: sources + grid - battery; it is
- * f.incomplete when a role it is worked out from has a stale function.
+ * or none has a fresh value. Without a load function, the load is worked out: sources + grid - battery, where a
+ * source drawing power (below 0, e.g. a wind turbine standing still) counts as load, not as negative production;
+ * it is f.incomplete when a role it is worked out from has a stale function.
  */
 export function flowNow(byRole, read, unitOf, invert = {}, stale = () => null) {
   const left = {};
@@ -123,27 +155,31 @@ export function flowNow(byRole, read, unitOf, invert = {}, stale = () => null) {
   f.loadMeasured = f.load !== null;
   if (!f.loadMeasured) {
     const known = f.grid !== null || SOURCES.some((r) => f[r] !== null);
-    f.load = known ? SOURCES.reduce((a, r) => a + (f[r] || 0), 0) + (f.grid || 0) - (f.battery || 0) : null;
+    f.load = known ? SOURCES.reduce((a, r) => a + Math.max(0, f[r] || 0), 0) + (f.grid || 0) - (f.battery || 0) : null;
   }
   f.incomplete = !f.loadMeasured && [...SOURCES, 'grid', 'battery'].some((r) => left[r]);
-  const produced = SOURCES.reduce((a, r) => a + Math.max(0, f[r] || 0), 0) + Math.max(0, -(f.battery || 0));
-  // how much of the load is covered without buying: production and battery, at most 100 %; not when a part is stale
-  f.selfShare = !f.incomplete && f.load > 0.001 ? Math.max(0, Math.min(1, (f.load - Math.max(0, f.grid || 0)) / f.load)) : null;
-  f.produced = produced;
+  const own = SOURCES.reduce((a, r) => a + Math.max(0, f[r] || 0), 0);
+  // how much of the load the own production covers right now (what is sold does not count), at most 100 %. The
+  // battery only moves energy in time, so it is left out. Not without a source, or when a part is stale.
+  const hasSource = SOURCES.some((r) => f[r] !== null);
+  const partStale = f.incomplete || [...SOURCES, 'grid'].some((r) => left[r]);
+  f.ownShare = hasSource && !partStale && f.load > 0.001 ? Math.max(0, Math.min(1, (own - Math.max(0, -(f.grid || 0))) / f.load)) : null;
+  f.produced = own + Math.max(0, -(f.battery || 0));
   return f;
 }
 
 /**
  * The rows of the flow: where power comes from (left) and where it goes (right), each { key, label, color, kw, stale }
- * with kw >= 0 and stale the functions left out (see flowNow). The grid and the battery are on both sides (bought / sold, from / to the battery), so the rows stay
+ * with kw >= 0 and stale the functions left out (see flowNow). A source row has `rated`, its devices' rated power
+ * (kW), when `rated` (from ratedPower) has any of them. The grid and the battery are on both sides (bought / sold, from / to the battery), so the rows stay
  * in place while the power changes direction. Only roles in use get rows; the property is always on the right.
  */
-export function flowRows(byRole, f) {
+export function flowRows(byRole, f, rated = new Map()) {
   const R = Object.fromEntries(ROLES.map((r) => [r.id, r]));
   const has = (r) => (byRole[r] || []).length > 0;
   const pos = (v) => (v === null || v === undefined || !Number.isFinite(v) ? null : Math.max(0, v));
   const st = (r) => (f.stale?.[r] || []).slice();
-  const left = SOURCES.filter(has).map((r) => ({ key: r, label: R[r].label, color: R[r].color, kw: pos(f[r]), stale: st(r) }));
+  const left = SOURCES.filter(has).map((r) => ({ key: r, label: R[r].label, color: R[r].color, kw: pos(f[r]), stale: st(r), rated: ratedOf(byRole[r], rated) }));
   const loadLabel = f.loadMeasured ? 'Förbrukning' : f.incomplete ? 'Förbrukning (ofullständig)' : 'Förbrukning (beräknad)';
   const right = [{ key: 'load', label: loadLabel, color: '', kw: pos(f.load), stale: f.loadMeasured ? [] : st('load') }];
   if (has('grid')) {
