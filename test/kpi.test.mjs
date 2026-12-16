@@ -134,7 +134,8 @@ test('key figures of a period', () => {
   near(k.money.missing, 5 / 23);
   // battery: usable 80 kWh
   near(k.battery.cycles, 4 / 80);
-  near(k.battery.efficiency, 0.4);
+  near(k.battery.ratio, 0.4);
+  near(k.battery.net, -6); // 4 out, 10 in
   assert.equal(k.battery.energyNow, 50);
   assert.equal(k.battery.usableNow, 30);
   assert.equal(k.battery.peakKw, 10);
@@ -188,4 +189,14 @@ test('energy units and suggestions from common topic names', async () => {
   ];
   assert.deepEqual(suggestKpi(fns, devices), { bought: [10], sold: [11], produced: [12, 13], charged: [14], discharged: [17, 18] });
   assert.deepEqual(suggestKpi([], devices), {});
+});
+
+test('the discharged / charged ratio needs something charged to compare with', () => {
+  const k = (charged, discharged, battery = null) => computeKpi({ series: { charged: [charged], discharged: [discharged] }, buckets: [{ from: 0, to: 3600 }], hourly: false, prices: null, battery, soc: null }).battery;
+  assert.equal(k(0.01, 0.02).ratio, null); // too little charged
+  near(k(10, 11).ratio, 1.1);
+  near(k(10, 11).net, 1);
+  const bat = { capacity: 100, usable: 80, power: 10, min: 20, max: 100, list: [{ capacity: 100, min: 20, max: 100 }] };
+  assert.equal(k(0.5, 0.4, bat).ratio, null); // under 1 % of 80 kWh
+  near(k(1, 0.9, bat).ratio, 0.9);
 });

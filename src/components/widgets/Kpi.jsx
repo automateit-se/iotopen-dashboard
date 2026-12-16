@@ -181,7 +181,8 @@ export function KpiWidget({ w, ctx, iid }) {
               {has('charged') && <Row label="Laddat" value={formatEnergy(b.charged)} />}
               {has('discharged') && <Row label="Urladdat" value={formatEnergy(b.discharged)} />}
               {b.cycles !== null && <Row label="Cykler" value={formatCycles(b.cycles)} sub="urladdat / användbar kapacitet" />}
-              {b.efficiency !== null && <Row label="Verkningsgrad" value={formatShare(b.efficiency)} sub="urladdat / laddat" />}
+              {b.ratio !== null && <Row label="Urladdat / laddat" value={formatShare(b.ratio)} sub="kvot för perioden, påverkas av laddnivån" />}
+              {b.net !== null && (Math.abs(b.net) < 0.05 ? <Row label="Netto" value={formatEnergy(0)} sub="lika mycket laddat som urladdat" /> : b.net > 0 ? <Row label="Netto ur batteriet" value={formatEnergy(b.net)} sub="mer urladdat än laddat" /> : <Row label="Netto in i batteriet" value={formatEnergy(-b.net)} sub="mer laddat än urladdat" />)}
               {b.energyNow !== null && <Row label="Energi nu" value={formatEnergy(b.energyNow)} sub={`användbart ${formatEnergy(b.usableNow)}`} />}
               {b.peakKw !== null && <Row label="Högsta timeffekt" value={formatKw(b.peakKw)} sub={b.peakShare !== null ? `${formatShare(b.peakShare)} av ${formatKw(b.power)}` : ''} />}
             </Group>

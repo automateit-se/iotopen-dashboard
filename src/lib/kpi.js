@@ -255,9 +255,13 @@ export function computeKpi({ series = {}, buckets, hourly = true, prices = null,
 
   let bat = null;
   if (battery || t.charged !== null || t.discharged !== null) {
-    bat = { charged: t.charged, discharged: t.discharged, cycles: null, efficiency: null, energyNow: null, usableNow: null, peakKw: null, peakShare: null, capacity: battery?.capacity ?? null, power: battery?.power ?? null };
+    bat = { charged: t.charged, discharged: t.discharged, cycles: null, ratio: null, net: null, energyNow: null, usableNow: null, peakKw: null, peakShare: null, capacity: battery?.capacity ?? null, power: battery?.power ?? null };
     if (battery && t.discharged !== null && battery.usable > 0) bat.cycles = t.discharged / battery.usable;
-    if (t.charged > 0 && t.discharged !== null) bat.efficiency = t.discharged / t.charged;
+    // not an efficiency: within a period it depends as much on the battery level at its start and end as on losses
+    // only with something to compare: at least 1 % of the usable capacity charged (0.1 kWh without battery metadata)
+    const enough = Math.max(0.1, battery?.usable > 0 ? battery.usable / 100 : 0);
+    if (t.charged >= enough && t.discharged !== null) bat.ratio = t.discharged / t.charged;
+    if (t.charged !== null && t.discharged !== null) bat.net = t.discharged - t.charged; // > 0: more out than in
     if (battery && Number.isFinite(soc)) {
       bat.energyNow = (battery.capacity * soc) / 100;
       bat.usableNow = Math.max(0, battery.list.reduce((a, b) => a + (b.capacity * (soc - b.min)) / 100, 0));
