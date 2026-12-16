@@ -11,7 +11,7 @@ import { COUNTERS, KPI_PERIODS, BATTERY_META, counterOf, spotFunction, batteries
  */
 export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
   const fns = raw?.functions || [];
-  const isNew = !entry && !fns.some(counterOf);
+  const isNew = !!entry?.removed || (!entry && !fns.some(counterOf));
   const base = { ...DEFAULT_LAYOUT.energykpi, ...(entry || {}) };
   const [pick, setPick] = useState(() => Object.fromEntries(COUNTERS.map((c) => [c.id, fns.filter((f) => counterOf(f) === c.id).map((f) => String(f.id))])));
   const [spot, setSpot] = useState(base.spot === undefined || base.spot === null ? '' : String(base.spot));

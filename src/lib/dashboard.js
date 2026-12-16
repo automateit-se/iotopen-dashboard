@@ -39,6 +39,8 @@
 // layout entry (older layouts also "invert" per role).
 // The key figures ("e:kpi", Nyckeltal energi) are one widget per installation too: meter readings with dashboard.energy =
 // bought, sold, produced, charged or discharged, see lib/kpi.js; label, spot function and period in its layout entry.
+// Removing either widget only sets "removed": true in its layout entry: the roles and signs stay on the functions
+// (an integration may have set them, and other widgets use them), and a new widget starts from them.
 //
 // Pages: layout.pages = [{ id, title, icon, theme: { "dashboard.color_*": colour }, background: { … } }]; a widget's
 // layout entry says which page it is on ("page", default the first). No pages = one page without tabs.
@@ -415,8 +417,9 @@ export function buildWidgets(raw, layout) {
   }
   // the energy flow: one per installation, from the functions' dashboard.energy roles
   const energy = raw.functions.filter((f) => roleOf(f));
-  if (energy.length) {
-    const l = layout.widgets?.[ENERGY_KEY] || {};
+  const flowEntry = layout.widgets?.[ENERGY_KEY] || {};
+  if (energy.length && !flowEntry.removed) {
+    const l = flowEntry;
     out.push({
       key: ENERGY_KEY,
       kind: 'energy',
@@ -432,8 +435,9 @@ export function buildWidgets(raw, layout) {
   }
   // the key figures: one per installation, from the meter readings' dashboard.energy roles
   const meters = raw.functions.filter((f) => counterOf(f));
-  if (meters.length) {
-    const l = layout.widgets?.[KPI_KEY] || {};
+  const kpiEntry = layout.widgets?.[KPI_KEY] || {};
+  if (meters.length && !kpiEntry.removed) {
+    const l = kpiEntry;
     out.push({
       key: KPI_KEY,
       kind: 'kpi',

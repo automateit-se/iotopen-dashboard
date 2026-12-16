@@ -20,13 +20,27 @@ export function bridgeUp(payload) {
 
 /**
  * Next edge state from a bridge message. { up: true|false|null, since: seconds } - since is when the dashboard
- * learned of the current state; a retained message has no time of its own, so it is the time it was received.
+ * learned of the current state, or `at` when the state's own start is known (see bridgeSince).
  */
-export function nextEdge(cur, payload, now = Date.now() / 1000) {
+export function nextEdge(cur, payload, now = Date.now() / 1000, at = undefined) {
   const up = bridgeUp(payload);
   if (up === null) return cur;
   if (cur && cur.up === up) return cur;
-  return { up, since: now };
+  return { up, since: at > 0 ? Math.min(at, now) : now };
+}
+
+/**
+ * When the bridge's state began, in seconds, or undefined when it is not known. The message's own timestamp first;
+ * a retained message (a bare "0" has none) takes the time IoT Open's status API gives for the topic, if that has the
+ * same state. Without it the dashboard can only use the time it learned of the state, so every value older than the
+ * page would look stale while the edge client is offline.
+ */
+export function bridgeSince(payload, { retained = false, known = null } = {}) {
+  const own = Number(payload && typeof payload === 'object' ? payload.timestamp : undefined);
+  if (own > 0) return own;
+  if (!retained || !known) return undefined;
+  const at = Number(known.timestamp);
+  return at > 0 && bridgeUp(known) !== null && bridgeUp(known) === bridgeUp(payload) ? at : undefined;
 }
 
 /** true when the edge client is offline and the value has not been updated since it went offline. */

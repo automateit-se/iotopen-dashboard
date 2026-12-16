@@ -9,7 +9,7 @@ import { EXECUTOR, TIME_ASK, TIME_REPLY, TIME_WAIT_MS } from '../lib/schedule.js
 import { createLayoutStore } from '../lib/layoutStore.js';
 import { createMqttStore, mqttFilters } from '../lib/mqttWidget.js';
 import { refreshLocalStatus, setLocalBridge } from '../components/LocalBar.jsx';
-import { BRIDGE_STATUS, EDGE_NOT_SENT, edgeStale, nextEdge } from '../lib/edge.js';
+import { BRIDGE_STATUS, EDGE_NOT_SENT, bridgeSince, edgeStale, nextEdge } from '../lib/edge.js';
 
 const POLL_MS = 30000; // REST polling only while MQTT is not live
 const STRUCTURE_DEBOUNCE_MS = 1000; // bulk edits emit many evt/*/updated – reload once
@@ -219,7 +219,8 @@ export function useInstallation(iid) {
         return;
       }
       if (m[2] === BRIDGE_STATUS) {
-        const next = nextEdge(edgeRef.current, payload);
+        // the outage's start: the status API's time for the topic when the retained state matches it
+        const next = nextEdge(edgeRef.current, payload, Date.now() / 1000, bridgeSince(payload, { retained, known: byTopic.current.get(m[2]) }));
         if (next !== edgeRef.current) {
           edgeRef.current = next;
           setEdge(next);

@@ -12,8 +12,9 @@ import { formatValue } from '../lib/format.js';
  * are in the layout under "e:flow".
  */
 export function EnergyEditor({ raw, entry, valueOf, onSave, onRemove, onClose }) {
-  const isNew = !entry && !(raw?.functions || []).some(roleOf);
-  const base = { ...DEFAULT_LAYOUT.energyflow, ...(entry || {}) };
+  // a removed widget is a new one again, from the roles left on the functions
+  const isNew = !!entry?.removed || (!entry && !(raw?.functions || []).some(roleOf));
+  const base = { ...DEFAULT_LAYOUT.energyflow, ...(entry?.removed ? { invert: entry.invert } : entry || {}) };
   const fns = raw?.functions || [];
   const byId = new Map(fns.map((f) => [String(f.id), f]));
   const [pick, setPick] = useState(() => Object.fromEntries(ROLES.map((r) => [r.id, fns.filter((f) => roleOf(f) === r.id).map((f) => String(f.id))])));
