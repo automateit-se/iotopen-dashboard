@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { Modal, Field, errText } from './Modal.jsx';
 import { DEFAULT_LAYOUT, WIDTH_OPTIONS, heightOptions, fnName, devName, isDiscrete, unitOf } from '../lib/dashboard.js';
-import { COUNTERS, KPI_PERIODS, BATTERY_META, counterOf, spotFunction, batteries, formatEnergy, formatKw, isMeter, suggestKpi } from '../lib/kpi.js';
+import { COUNTERS, KPI_PERIODS, BATTERY_META, PRODUCER_META, counterOf, spotFunction, batteries, formatEnergy, formatKw, isMeter, isProducedOption, suggestKpi } from '../lib/kpi.js';
 
 /**
  * Creates or edits the key figures (Nyckeltal energi). A meter's part is its metadata dashboard.energy = bought, sold,
  * produced, charged or discharged (several per role are added up); the spot price function, the period shown
  * first, the name and the size are in the layout under "e:kpi". The battery's size is metadata on its devices,
- * shown here but set in Lynx.
+ * shown here but set in Lynx. A producer's rated power (producer.power_kw on its device) can be set here or in Lynx.
  */
 export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
   const fns = raw?.functions || [];
@@ -33,9 +33,16 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
   const analog = fns.filter((f) => !isDiscrete(f)).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'sv'));
   // meter readings in Wh, kWh or MWh; prices per kWh (all analog functions with "Visa alla funktioner")
   const options = all ? analog : analog.filter((f) => isMeter(f, unitOf(f)));
+  // under produced also power: the energy is then estimated from the mean per hour
+  const optionsOf = (role) => (all || role !== 'produced' ? options : analog.filter((f) => isProducedOption(f, unitOf(f))));
   const priceOptions = all ? analog : analog.filter((f) => /\/\s*kwh$/i.test(unitOf(f)) || String(f.type || '').toLowerCase().startsWith('spot price'));
   const autoSpot = spotFunction(fns);
   const bat = batteries(raw?.devices);
+  // rated power: the devices of the produced functions and those that already have it
+  const [ratedIn, setRatedIn] = useState(() => Object.fromEntries((raw?.devices || []).filter((d) => d.meta?.[PRODUCER_META] !== undefined).map((d) => [String(d.id), String(d.meta[PRODUCER_META])])));
+  const producerDevices = [
+    ...new Set([...pick.produced.map((id) => String(byId.get(id)?.meta?.device_id ?? '')).filter((id) => devById.has(id)), ...Object.keys(ratedIn).filter((id) => devById.has(id))]),
+  ].map((id) => devById.get(id));
 
   const add = (role, id) => id && setPick((p) => ({ ...p, [role]: p[role].includes(id) ? p[role] : [...p[role], id] }));
   const suggest = () => {
@@ -58,7 +65,13 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
           roles[id] = c.id;
         }
       if (!Object.keys(roles).length) throw new Error('Välj minst en mätarställning.');
-      await onSave(roles, { label: label.trim(), spot: spot === '' ? '' : Number(spot) || spot, period, w: Number(w), h: Number(h) });
+      const rated = {};
+      for (const d of producerDevices) {
+        const v = String(ratedIn[String(d.id)] ?? '').trim().replace(',', '.');
+        if (v !== '' && !(Number(v) > 0)) throw new Error(`Märkeffekten för ${devName(d)} ska vara ett tal i kW över 0, eller tom.`);
+        if (v !== String(d.meta?.[PRODUCER_META] ?? '')) rated[String(d.id)] = v;
+      }
+      await onSave(roles, { label: label.trim(), spot: spot === '' ? '' : Number(spot) || spot, period, w: Number(w), h: Number(h) }, rated);
     } catch (e) {
       setError(errText(e));
       setBusy(false);
@@ -97,7 +110,7 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
       }
     >
       <p className="muted small">
-        Energi, effekttoppar, kostnad till spotpris och batteriets nyckeltal per dag, vecka, månad eller år. Välj <strong>mätarställningar</strong>: värden i kWh som hela tiden ökar, inte effekt. Valet sparas som <code>dashboard.energy</code> på funktionen. Flera funktioner med samma roll summeras.
+        Energi, effekttoppar, kostnad till spotpris och batteriets nyckeltal per dag, vecka, månad eller år. Välj <strong>mätarställningar</strong>: värden i kWh som hela tiden ökar. Under Egen produktion går det också att välja effekt, då uppskattas energin. Valet sparas som <code>dashboard.energy</code> på funktionen. Flera funktioner med samma roll summeras.
       </p>
       <div className="row gap kpi-tools">
         <button type="button" className="btn" onClick={suggest} title="Fyller i rollerna från vanliga topic-namn som grid/bought, grid/sold, pv/energy, battery/charged och battery/discharged. Finns samma mätare på en enhet av typen energy_storage (hela anläggningen) väljs den, inte varje dels.">
@@ -123,8 +136,8 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
             </div>
           )}
           <select value="" onChange={(e) => add(c.id, e.target.value)}>
-            <option value="">{pick[c.id].length ? 'Lägg till en till…' : options.length ? 'Finns inte' : 'Inga funktioner i kWh (se Visa alla funktioner)'}</option>
-            {options
+            <option value="">{pick[c.id].length ? 'Lägg till en till…' : optionsOf(c.id).length ? 'Finns inte' : 'Inga funktioner i kWh (se Visa alla funktioner)'}</option>
+            {optionsOf(c.id)
               .filter((o) => !pick[c.id].includes(String(o.id)))
               .map((o) => (
                 <option key={o.id} value={String(o.id)}>
@@ -167,6 +180,19 @@ export function KpiEditor({ raw, entry, onSave, onRemove, onClose }) {
           <div className="muted small">Ingen enhet har {BATTERY_META.capacity}. Cykler, energi nu och högsta effekt i förhållande till batteriets visas inte.</div>
         )}
       </Field>
+      {producerDevices.length > 0 && (
+        <Field label="Märkeffekt" help={`Producentens största effekt i kW, sparas som ${PRODUCER_META} på enheten (kan också läggas in i Lynx). Ger kapacitetsfaktor och högsta timme, visas i energiflödet, och timmar med orimlig effekt räknas inte med. Tomt = ingen.`}>
+          <div className="kpi-rated">
+            {producerDevices.map((d) => (
+              <div key={d.id} className="kpi-rated-row small">
+                <span className="kpi-rated-name">{devName(d)}</span>
+                <input type="text" inputMode="decimal" value={ratedIn[String(d.id)] ?? ''} onChange={(e) => setRatedIn((r) => ({ ...r, [String(d.id)]: e.target.value }))} placeholder="kW" aria-label={`Märkeffekt för ${devName(d)} i kW`} />
+                <span className="muted">kW</span>
+              </div>
+            ))}
+          </div>
+        </Field>
+      )}
       <Field label="Period" help="Den period som visas först. Alla kan byta i widgeten utan att spara.">
         <select value={period} onChange={(e) => setPeriod(e.target.value)}>
           {KPI_PERIODS.map(([id, l]) => (

@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { unitOf, isHidden, fnName } from '../../lib/dashboard.js';
 import { config } from '../../api/config.js';
 import { staleReason } from '../../lib/fresh.js';
-import { ROLES, energyFunctions, flowNow, flowRows, lineWidth, formatPower } from '../../lib/energy.js';
+import { ROLES, energyFunctions, flowNow, flowRows, ratedPower, lineWidth, formatPower } from '../../lib/energy.js';
 import { formatAge } from '../../lib/format.js';
 import { useSize } from './Tracker.jsx';
 
@@ -15,8 +15,12 @@ const STALE_TEXT = { tyst: 'tyst', offline: 'edge-klienten offline' };
 /** "Vind 1 (tyst), Vind 2 (edge-klienten offline)": the functions left out of a row and why. */
 const staleText = (list, why) => list.map((f) => `${fnName(f)} (${STALE_TEXT[why(f)] || why(f)})`).join(', ');
 
+/** "4 % av 150 kW": a source's power compared with its rated power. */
+const ratedText = (r) => (r.rated > 0 && r.kw !== null ? `${Math.round((r.kw / r.rated) * 100)} % av ${formatPower(r.rated)}` : '');
+
 /**
- * A column of rows: a dot in the row's colour, the name and the power; idle rows are dimmed. A row with a function
+ * A column of rows: a dot in the row's colour, the name and the power; idle rows are dimmed. A source with a rated
+ * power (producer.power_kw on its device) shows how much of it is used. A row with a function
  * left out (silent or behind an offline edge client) is marked, and says which in its tooltip.
  */
 function Rows({ rows, why }) {
@@ -24,14 +28,18 @@ function Rows({ rows, why }) {
     <div className="flow-col">
       {rows.map((r) => {
         const out = r.stale?.length ? staleText(r.stale, why) : '';
+        const rated = ratedText(r);
         return (
           <div
             key={r.key}
             className={`flow-row${r.kw > ON ? '' : ' idle'}${out ? ' stale' : ''}`}
             style={{ '--flow-color': r.color || 'var(--tile-color)' }}
-            title={out ? `Inget färskt värde, räknas inte med: ${out}` : undefined}>
+            title={out ? `Inget färskt värde, räknas inte med: ${out}` : rated ? `${r.label}: ${formatPower(r.kw)}, ${rated}` : undefined}>
             <span className="flow-dot" />
-            <span className="flow-name">{r.label}</span>
+            <span className="flow-name">
+              {r.label}
+              {rated && <small>{rated}</small>}
+            </span>
             {out && <span className="flow-stale" aria-label="Inget färskt värde">!</span>}
             <strong className="flow-kw">{formatPower(r.kw)}</strong>
           </div>
@@ -73,11 +81,12 @@ function Lines({ rows, height, width, toHub, max }) {
  */
 export function EnergyFlowWidget({ w, ctx }) {
   const byRole = useMemo(() => energyFunctions(ctx.raw?.functions, isHidden), [ctx.raw]);
+  const rated = useMemo(() => ratedPower(ctx.raw?.devices), [ctx.raw]);
   const [box, { width }] = useSize();
   // a value that cannot be trusted right now is left out: silent (metric_monitor) or older than an edge outage
   const why = staleReason(ctx, config.local);
   const flow = flowNow(byRole, (f) => ctx.valueOf(f)?.value, unitOf, w.layout.invert || {}, why);
-  const { left, right } = flowRows(byRole, flow);
+  const { left, right } = flowRows(byRole, flow, rated);
   const any = Object.values(byRole).some((l) => l.length);
   if (!any) return <div className="muted small">Inga funktioner har en roll i energiflödet (dashboard.energy). Öppna widgetens inställningar och välj funktioner.</div>;
 
@@ -107,7 +116,7 @@ export function EnergyFlowWidget({ w, ctx }) {
       </div>
       <div className="flow-foot small muted">
         {missing.length > 0 && <span className="flow-missing">Inget färskt värde: {missing.join(', ')}</span>}
-        {flow.selfShare !== null && <span>Egen el just nu: {Math.round(flow.selfShare * 100)} %</span>}
+        {flow.ownShare !== null && <span title="Egen produktion som inte säljs, av förbrukningen. Batteriet räknas inte: det flyttar bara energi i tid.">Egen produktion just nu: {Math.round(flow.ownShare * 100)} %</span>}
         {soc !== null && <span>Batteri: {Math.round(soc)} %</span>}
         <span>{formatAge(newest || undefined)}</span>
       </div>

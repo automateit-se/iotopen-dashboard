@@ -118,7 +118,7 @@ test('key figures of a period', () => {
   });
   // load = 22 + 15 - 8 - (10 - 4) = 23
   assert.equal(k.energy.load, 23);
-  near(k.energy.selfSufficiency, 1 - 15 / 23);
+  near(k.energy.selfSufficiency, (22 - 8) / 23); // own production not sold, of the load; not the battery
   near(k.energy.selfUse, (22 - 8) / 22);
   assert.equal(k.peaks.bought.kw, 10);
   assert.equal(k.peaks.bought.at, 0);
@@ -146,7 +146,7 @@ test('key figures without some meters, and for a year', () => {
   const b = [{ from: 0, to: 86400 }];
   const k = computeKpi({ buckets: b, hourly: false, series: { bought: [12] }, prices: [1] });
   assert.equal(k.energy.load, 12);
-  assert.equal(k.energy.selfSufficiency, 0);
+  assert.equal(k.energy.selfSufficiency, null); // no production chosen
   assert.equal(k.energy.selfUse, null);
   assert.equal(k.peaks, null);
   assert.equal(k.money, null);
@@ -199,4 +199,51 @@ test('the discharged / charged ratio needs something charged to compare with', (
   const bat = { capacity: 100, usable: 80, power: 10, min: 20, max: 100, list: [{ capacity: 100, min: 20, max: 100 }] };
   assert.equal(k(0.5, 0.4, bat).ratio, null); // under 1 % of 80 kWh
   near(k(1, 0.9, bat).ratio, 0.9);
+});
+
+test('energy estimated from power, made plausible with the rated power', async () => {
+  const { powerEnergyPer, checkProducer, missingOf, producerKpi, isProducedOption, isPowerProduced } = await import('../src/lib/kpi.js');
+  const b = [0, 1, 2, 3, 4].map((i) => ({ from: i * 3600, to: (i + 1) * 3600 }));
+  const now = 4.5 * 3600; // half of the last hour has gone
+  // averages in W: 60 kW, -5 kW (drew), no data, 400 kW (a bad value), 100 kW for half an hour
+  const pts = [{ ts: 0, value: 60000 }, { ts: 3600, value: -5000 }, { ts: 3 * 3600, value: 400000 }, { ts: 4 * 3600, value: 100000 }];
+  const raw = powerEnergyPer(b, pts, 'W', now);
+  assert.deepEqual(raw, [60, -5, null, 400, 50]);
+  const { series, bad } = checkProducer(raw, b, 150, now);
+  assert.deepEqual(series, [60, 0, null, null, 50]);
+  assert.equal(bad, 1);
+  assert.equal(missingOf(series, b, now), 2); // the hour without data and the left-out one; not the current hour
+  // without rated power only what was drawn becomes 0
+  assert.deepEqual(checkProducer(raw, b, null, now).series, [60, 0, null, 400, 50]);
+  const p = producerKpi({ series, buckets: b, rated: 150, now });
+  assert.equal(p.energy, 110);
+  assert.equal(p.hours, 2.5);
+  assert.equal(p.factor, 110 / (150 * 2.5));
+  assert.equal(p.peak.kw, 100);
+  assert.equal(p.peak.at, 4 * 3600);
+  assert.equal(p.peakShare, 100 / 150);
+  assert.equal(producerKpi({ series: [null], buckets: b, rated: 150, now }), null);
+  // the options under produced: meters and power, not other units
+  assert.equal(isProducedOption({ type: 'energy' }, ''), true);
+  assert.equal(isProducedOption({}, 'kW'), true);
+  assert.equal(isProducedOption({}, '°C'), false);
+  assert.equal(isPowerProduced({}, 'W'), true);
+  assert.equal(isPowerProduced({}, 'kWh'), false);
+});
+
+test('the key figure role: dashboard.kpi when dashboard.energy is a role in the energy flow', async () => {
+  const { counterOf, counterMeta } = await import('../src/lib/kpi.js');
+  const wind = { id: 1, meta: { 'dashboard.energy': 'wind' } };
+  assert.equal(counterOf(wind), '');
+  assert.deepEqual(counterMeta(wind, 'produced', 'wind'), { 'dashboard.kpi': 'produced' });
+  const both = { id: 1, meta: { 'dashboard.energy': 'wind', 'dashboard.kpi': 'produced' } };
+  assert.equal(counterOf(both), 'produced');
+  assert.deepEqual(counterMeta(both, 'produced', 'wind'), {});
+  assert.deepEqual(counterMeta(both, '', 'wind'), { 'dashboard.kpi': '' });
+  // without a flow role: dashboard.energy, and a stray dashboard.kpi goes
+  const meter = { id: 2, meta: { 'dashboard.energy': 'bought' } };
+  assert.deepEqual(counterMeta(meter, 'bought', ''), {});
+  assert.deepEqual(counterMeta(meter, '', ''), { 'dashboard.energy': '' });
+  assert.deepEqual(counterMeta({ id: 3, meta: { 'dashboard.kpi': 'sold' } }, 'sold', ''), { 'dashboard.energy': 'sold', 'dashboard.kpi': '' });
+  assert.deepEqual(counterMeta({ id: 4, meta: { 'dashboard.energy': 'other' } }, '', ''), {});
 });
