@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Modal, Field, errText } from './Modal.jsx';
-import { DEFAULT_LAYOUT, GROUPS, OBJ_META, SERIES_COLORS, WIDTH_OPTIONS, fnName, isDiscrete, isHidden, safeColor, unitOf, writeObjectMeta } from '../lib/dashboard.js';
+import { DEFAULT_LAYOUT, GROUPS, OBJ_META, SERIES_COLORS, seriesColors, WIDTH_OPTIONS, fnName, isDiscrete, isHidden, safeColor, unitOf, writeObjectMeta } from '../lib/dashboard.js';
 import { ColorPicker, SeriesColor } from './ColorPicker.jsx';
 import { RANGE_OPTIONS } from './widgets/RangePicker.jsx';
 import { AGGR_METHODS } from '../lib/history.js';
@@ -93,12 +93,13 @@ export function TimelineEditor({ group = 'timeline', raw, name: oldName, initial
   // what a row/line looks like without its own colour (same rules as the widgets)
   const themeWidget = useMemo(() => getComputedStyle(document.documentElement).getPropertyValue('--data').trim() || '#0d3e53', []);
   const order = raw.functions.filter((f) => selected.has(f.id) && !isHidden(f)).map((f) => f.id);
+  const auto = seriesColors(order.map((id) => raw.functions.find((x) => x.id === id)), series);
   const fallbackOf = (f) =>
     group === 'tracker'
       ? SERIES_COLORS[Math.max(0, order.filter((id) => ['lat', 'geohash'].includes(geoRole(raw.functions.find((x) => x.id === id)))).indexOf(f.id)) % SERIES_COLORS.length]
       : group === 'timeline'
       ? safeColor(color) || themeWidget
-      : safeColor(f.meta?.[OBJ_META.color]) || SERIES_COLORS[Math.max(0, order.indexOf(f.id)) % SERIES_COLORS.length];
+      : auto[Math.max(0, order.indexOf(f.id))];
 
   const toggle = (id) =>
     setSelected((s) => {

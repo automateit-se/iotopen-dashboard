@@ -273,6 +273,31 @@ export const DEFAULT_LAYOUT = {
 export const SERIES_COLORS = ['#0d3e53', '#1bb2bc', '#f6a53e', '#7c3aed', '#dc2626', '#16a34a', '#db2777', '#2563eb', '#ca8a04', '#475569'];
 export const SERIES_COLORS_DARK = ['#b4dbea', '#1bb2bc', '#f6a53e', '#a78bfa', '#f87171', '#4ade80', '#f472b6', '#60a5fa', '#facc15', '#94a3b8'];
 
+/**
+ * Colours for several series in one chart, in order: a colour chosen for the widget (`own` = layout "series",
+ * { function id: colour }) is kept as it is; otherwise the function's dashboard.color, unless an earlier series
+ * already has that colour (functions of the same kind often share one, e.g. all producers orange); otherwise the
+ * palette colour for its place, or the next one no series has yet.
+ */
+export function seriesColors(fns, own = {}, palette = SERIES_COLORS) {
+  const key = (c) => String(c || '').toLowerCase();
+  const chosen = (f) => safeColor(own?.[f.id]);
+  const used = new Set(fns.map(chosen).filter(Boolean).map(key));
+  return fns.map((f, i) => {
+    const mine = chosen(f);
+    if (mine) return mine;
+    const meta = safeColor(f.meta?.[OBJ_META.color]);
+    let c = meta && !used.has(key(meta)) ? meta : '';
+    for (let n = 0; !c && n < palette.length; n++) {
+      const p = palette[(i + n) % palette.length];
+      if (!used.has(key(p))) c = p;
+    }
+    c ||= palette[i % palette.length];
+    used.add(key(c));
+    return c;
+  });
+}
+
 /** Unit of a function (meta.unit, or what follows the number in meta.format). */
 export function unitOf(fn) {
   const m = fn?.meta || {};
