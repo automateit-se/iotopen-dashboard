@@ -38,8 +38,14 @@ export function AppProvider({ children }) {
   useEffect(() => setUnauthorizedHandler(() => signOut(false)), [signOut]);
 
   const refreshInstallations = useCallback(async () => {
-    const list = (await lynx.installations()) || [];
-    setInstallations(list.map((i) => ({ ...i, name: (i.name || '').trim() })).sort((a, b) => a.name.localeCompare(b.name, 'sv')));
+    // the metadata (e.g. dashboard.title) for the list's filters: one more call, left out when it is refused
+    const [list, full] = await Promise.all([lynx.installations(), lynx.installationsWithMeta().catch(() => null)]);
+    const meta = new Map((Array.isArray(full) ? full : []).map((i) => [i.id, i.meta || {}]));
+    setInstallations(
+      (list || [])
+        .map((i) => ({ ...i, name: (i.name || '').trim(), ...(meta.has(i.id) ? { meta: meta.get(i.id) } : {}) }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'sv')),
+    );
   }, []);
 
   const afterLogin = useCallback(async () => {

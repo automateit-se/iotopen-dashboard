@@ -331,6 +331,8 @@ export const lynx = {
   // ---- installations ----
   installations: () => request('/api/v2/installationinfo?assigned=false'),
   installation: (id) => request(`/api/v2/installation/${id}`),
+  /** The installations with their metadata (one call); not every account may use it. */
+  installationsWithMeta: () => request('/api/v2/installation'),
   /** Replaces the installation (users, meta …); silent = no update notification over MQTT. */
   putInstallation: (id, body) => request(`/api/v2/installation/${id}?silent=true`, { method: 'PUT', body }),
   putInstallationMeta: (id, key, value) =>

@@ -10,6 +10,7 @@ import { EnergyEditor } from '../components/EnergyEditor.jsx';
 import { KpiEditor } from '../components/KpiEditor.jsx';
 import { ENERGY_META, SIGN_META, PRODUCER_META, roleOf } from '../lib/energy.js';
 import { counterOf, counterMeta, KPI_KEY, KPI_META } from '../lib/kpi.js';
+import { rememberOpened } from '../lib/instPrefs.js';
 import { LinkEditor } from '../components/LinkEditor.jsx';
 import { MqttEditor } from '../components/MqttEditor.jsx';
 import { TextEditor } from '../components/TextEditor.jsx';
@@ -48,6 +49,7 @@ function useColumns() {
 }
 
 export default function Dashboard({ iid, pageId = '' }) {
+  useEffect(() => rememberOpened(iid), [iid]); // for "Senast öppnade" in the list
   const { user, setBrandLogo } = useApp();
   const ctx = useInstallation(iid);
   const { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, fileVersion, widgets, logo, reloadLogo, error, loading, liveState, reload, edge } = ctx;

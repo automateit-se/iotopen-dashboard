@@ -334,6 +334,15 @@ Limit syntax: `-w` = warning, `-c` = critical, each followed by comma separated 
 
 Each installation card shows **Online** (green) or **Offline** (red) when the installation has an edge client, the same way App Management shows it. An edge client's MQTT bridge publishes `<client_id>/box/event/status` retained (1 connected, 0 not), so the list subscribes to that topic for every installation over one MQTT connection and follows changes while it is open. An installation that has never had an edge client sends nothing and gets no badge.
 
+### Filters, favourites and recently opened
+
+- **Edge-klient**: *Alla · Online · Offline · Ingen edge-klient*, each with the number it would show. *Ingen edge-klient* is an installation whose edge client has never reported, e.g. one fed only by a cloud integration.
+- **Dashboard**: *Har dashboard* is an installation with any `dashboard.` key in its metadata (e.g. `dashboard.title`), *Utan dashboard* one without. The metadata comes from one extra call (`GET /api/v2/installation`); if the account may not use it, the filter is not shown.
+- A `dashboard.title` is shown under the installation's name, and the search matches it as well as the name and the id.
+- **Sortera**: by name, or *Offline först*.
+- **Favoriter** (the star on a card) and **Senast öppnade** (the five last opened) are shown first while no search or filter is used.
+- The search, filters, sorting, favourites and recently opened are kept in this browser, per server.
+
 ### Automatic updates
 
 IoT Open publishes `<client_id>/evt/<type>/updated` (payload `{}`) whenever something in the installation changes, metadata included. The dashboard subscribes to four of them and re-reads only what changed, within about a second:
