@@ -969,6 +969,9 @@ textarea { resize: vertical; min-height: 80px; }
 .flow-dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--flow-color); }
 .flow-row.idle .flow-dot { opacity: 0.35; }
 .flow-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flow-row.stale { border-style: dashed; cursor: help; }
+.flow-stale { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; font-size: 11px; font-weight: 700; background: var(--warn-bg); color: var(--warn-text); }
+.flow-missing { color: var(--warn-text); }
 .flow-kw { font-variant-numeric: tabular-nums; }
 .flow-lines { flex: 0 0 auto; display: block; overflow: visible; }
 .flow-path { fill: none; stroke: var(--flow-color); stroke-linecap: round; opacity: 0.8; }

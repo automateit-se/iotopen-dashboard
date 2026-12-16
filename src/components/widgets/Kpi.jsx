@@ -3,6 +3,8 @@ import { normTopic } from '../../api/lynx.js';
 import { loadBuckets } from '../../lib/history.js';
 import { unitOf, isHidden } from '../../lib/dashboard.js';
 import { energyFunctions } from '../../lib/energy.js';
+import { staleReason } from '../../lib/fresh.js';
+import { config } from '../../api/config.js';
 import {
   KPI_PERIODS,
   counterFunctions,
@@ -63,7 +65,9 @@ export function KpiWidget({ w, ctx, iid }) {
   const spot = useMemo(() => spotFunction(ctx.raw?.functions, w.layout.spot), [ctx.raw, w.layout.spot]);
   const battery = useMemo(() => batteries(ctx.raw?.devices), [ctx.raw]);
   const socFns = useMemo(() => energyFunctions(ctx.raw?.functions, isHidden).soc, [ctx.raw]);
-  const socs = socFns.map((f) => Number(ctx.valueOf(f)?.value)).filter(Number.isFinite);
+  // the battery level now: silent functions and values older than an edge outage are left out
+  const why = staleReason(ctx, config.local);
+  const socs = socFns.filter((f) => !why(f)).map((f) => Number(ctx.valueOf(f)?.value)).filter(Number.isFinite);
   const soc = socs.length ? socs.reduce((a, b) => a + b, 0) / socs.length : null;
 
   const [tick, setTick] = useState(0);

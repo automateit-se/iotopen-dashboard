@@ -117,3 +117,28 @@ test('the sign per function: its metadata before the layout', async () => {
   const by = energyFunctions([sign(1, 'battery', 'export_positive'), sign(2, 'battery', '')]);
   assert.equal(flowNow(by, (x) => vals[x.id], unitOf).battery, -5); // both discharging
 });
+
+test('flowNow leaves out stale functions and marks the worked-out load incomplete', () => {
+  const by = energyFunctions([fn(1, 'wind', 'kW'), fn(2, 'grid', 'kW'), fn(3, 'battery', 'kW'), fn(4, 'battery', 'kW')]);
+  const vals = { 1: 22, 2: 400, 3: 10, 4: 5 };
+  const f = flowNow(by, (x) => vals[x.id], unitOf, {}, (x) => (x.id === 1 || x.id === 4 ? 'offline' : null));
+  assert.equal(f.wind, null); // its only function is stale
+  assert.equal(f.battery, 10); // the stale one is left out
+  assert.equal(f.load, 390);
+  assert.equal(f.incomplete, true);
+  assert.equal(f.selfShare, null);
+  assert.deepEqual(f.stale.wind.map((x) => x.id), [1]);
+  const { left, right } = flowRows(by, f);
+  assert.equal(left.find((r) => r.key === 'wind').kw, null);
+  assert.deepEqual(left.find((r) => r.key === 'wind').stale.map((x) => x.id), [1]);
+  assert.equal(right.find((r) => r.key === 'load').label, 'Förbrukning (ofullständig)');
+  assert.equal(left.find((r) => r.key === 'bought').stale.length, 0);
+});
+
+test('flowNow without stale functions is complete', () => {
+  const by = energyFunctions([fn(1, 'grid', 'kW')]);
+  const f = flowNow(by, () => 3, unitOf);
+  assert.equal(f.incomplete, false);
+  assert.deepEqual(f.stale, {});
+  assert.equal(flowRows(by, f).right[0].label, 'Förbrukning (beräknad)');
+});
