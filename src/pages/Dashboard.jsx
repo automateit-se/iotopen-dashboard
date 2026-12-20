@@ -11,6 +11,7 @@ import { KpiEditor } from '../components/KpiEditor.jsx';
 import { ENERGY_META, SIGN_META, PRODUCER_META, roleOf } from '../lib/energy.js';
 import { counterOf, counterMeta, KPI_KEY, KPI_META } from '../lib/kpi.js';
 import { rememberOpened } from '../lib/instPrefs.js';
+import { isGlobal } from '../lib/global.js';
 import { LinkEditor } from '../components/LinkEditor.jsx';
 import { MqttEditor } from '../components/MqttEditor.jsx';
 import { TextEditor } from '../components/TextEditor.jsx';
@@ -48,11 +49,15 @@ function useColumns() {
   return cols;
 }
 
-export default function Dashboard({ iid, pageId = '' }) {
+export default function Dashboard({ iid, pageId = '', onMode }) {
   useEffect(() => rememberOpened(iid), [iid]); // for "Senast öppnade" in the list
   const { user, setBrandLogo } = useApp();
   const ctx = useInstallation(iid);
   const { inst, raw, layout, updateLayout, layoutStatus, reloadLayout, fileVersion, widgets, logo, reloadLogo, error, loading, liveState, reload, edge } = ctx;
+  // the installation became a global dashboard (dashboard.global = 1): the global page takes over
+  useEffect(() => {
+    if (inst && !config.local && isGlobal(inst.meta)) onMode?.(true);
+  }, [inst, onMode]);
   const cols = useColumns();
   const [editing, setEditing] = useState(false);
   const [editor, setEditor] = useState(null); // { kind, obj, isNew, seed?, layoutSeed? }

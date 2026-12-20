@@ -7,6 +7,7 @@ import Login from './pages/Login.jsx';
 import LinkConfirm from './pages/LinkConfirm.jsx';
 import Installations from './pages/Installations.jsx';
 import Dashboard from './pages/Dashboard.jsx';
+import InstallationPage from './pages/InstallationPage.jsx';
 import { CloudState, PinButton, useLocalStatus } from './components/LocalBar.jsx';
 import { Sessions } from './components/Sessions.jsx';
 import { shareOf } from './lib/share.js';
@@ -90,7 +91,7 @@ function Shell() {
       </header>
       <main>
         {/* switching page keeps the installation (and its live connection) loaded */}
-        <Boundary key={m ? `i${m[1]}` : path}>{m ? <Dashboard key={m[1]} iid={Number(m[1])} pageId={m[2] ? safeDecode(m[2]) : ''} /> : <Installations />}</Boundary>
+        <Boundary key={m ? `i${m[1]}` : path}>{m ? local ? <Dashboard key={m[1]} iid={Number(m[1])} pageId={m[2] ? safeDecode(m[2]) : ''} /> : <InstallationPage key={m[1]} iid={Number(m[1])} pageId={m[2] ? safeDecode(m[2]) : ''} /> : <Installations />}</Boundary>
       </main>
       <footer className="app-foot">
         {local && <CloudState status={localStatus} />}

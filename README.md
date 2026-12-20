@@ -387,6 +387,24 @@ An aggregated value stands for its whole interval, not a moment, and the graph s
 
 Timelines always read raw data, since averaging on/off states would hide events. The cap is the newest 60,000 events; when reached, the timeline says where they start. Short events are drawn with a **minimum width** (`min_width`, percent of the width, default 1; 0 = exact length).
 
+### Global dashboard (several installations on one page)
+
+A global dashboard shows widgets and a status overview from several installations on one page. Its settings are stored on an installation of its own that only holds the dashboard (a "holder"), not on a user or an organization, since a user can belong to several organizations.
+
+- Create an installation in IoT Open for the global dashboard, open it in the dashboard and tick *Global dashboard* in Settings (metadata `dashboard.global` = `1` on the installation). The installation list then shows it under *Globala dashboards*.
+- Choose the sources under *Källor* in edit mode: installations picked one by one, and/or groups. A group is a name in `dashboard.group` on a source installation, comma separated (for example `North, Energy`). Matching ignores case.
+- *Lägg till widget* adds the overview (*Installationsöversikt*: edge client status and the number of functions with Critical, Warning or no report per installation, each row linking to that installation) or a widget from a source installation's own dashboard. The widget is shown as the source defines it: change it on the source installation.
+- In edit mode each tile can get its own width, be moved earlier or later, or be removed. The height follows the source.
+
+The sources and widgets are saved in the holder's `dashboard-layout.json`: `global` holds `{ "ids": [...], "groups": [...] }`, and a widget from a source is stored under the key `g:<installation id>:<widget key>` (the overview under `overview`).
+
+Limits:
+
+- All installations must be on the same IoT Open server, since the page uses one sign-in.
+- At most 25 source installations are loaded at the same time. Remove sources or narrow the groups if the page says it has reached the limit.
+- An installation the signed-in user cannot read shows *Ingen åtkomst* instead of its widgets. Every viewer sees only what their own account may read.
+- Global dashboards cannot be shared with *Dela* yet, and they are not available on the local dashboard on the edge client.
+
 ### The layout file `dashboard-layout.json` (installation File API)
 
 ```json
@@ -469,6 +487,7 @@ IoT Open stores a metadata value as at most 1024 characters of Windows-1252 (Mar
 | Background image of a page    | File `dashboard-bg-<page id>.jpg` on the installation + `background` on the page in `dashboard-layout.json` | *Ta bort bilden* in the page editor, or delete the file under *Files* |
 | Move or resize a widget       | Only `dashboard-layout.json`                                                                 | Delete the file under the installation's *Files* for the default layout         |
 | Settings                      | `PUT …/installation/{iid}/meta/dashboard.*` (title, admins, colours)                         | Remove the keys in Lynx, or empty the fields                                    |
+| Global dashboard             | `dashboard.global` on the holder installation, `global` and `g:<iid>:<key>` / `overview` in its `dashboard-layout.json`. Nothing is written to the source installations | Untick *Global dashboard* in Settings, or remove the key in Lynx; delete the layout file for an empty page |
 | Profile (*Dela → Profiler*)   | Only `dashboard-layout.json` (`profiles`)                                                    | *Ta bort* in the profile                                                        |
 | Share (*Dela → Delningar*)    | A user (`POST …/user`, role *user*, metadata `dashboard.share`), added to the installation's `users`, and a key for it | *Ta bort* on the share, or delete the user in IoT Open                          |
 | Sign out old sign-ins         | `DELETE …/user/me/security/token/{id}` for login tokens only                                 | Sign in again on that device                                                    |
@@ -477,7 +496,7 @@ IoT Open rejects empty metadata values, so an empty field in the dashboard alway
 
 The keys the dashboard writes are:
 
-- on the installation: `dashboard.title`, `dashboard.admins` and `dashboard.color_*` (see the table above)
+- on the installation: `dashboard.title`, `dashboard.admins`, `dashboard.global` and `dashboard.color_*` (see the table above). `dashboard.group` is read but only set by you in Lynx
 - on functions and devices: `dashboard.widget`, `dashboard.nickname`, `dashboard.color`, `dashboard.icon`, `dashboard.timeline`, `dashboard.chart`, `dashboard.tracker`, `dashboard.energy`, `dashboard.energy_sign`, `dashboard.limits`, `dashboard.status`, `dashboard.status_text`, `dashboard.color_<x>`, `dashboard.press`, `dashboard.release`, `dashboard.press_msg`, `dashboard.release_msg`, `dashboard.on_msg`, `dashboard.off_msg`, `dashboard.topic`, `dashboard.pending`, and `visible` (plus `state_<x>`/`text_<x>` when states are edited)
 
 Other `dashboard.*` keys may come from older dashboards (e.g. `dashboard.in_graph`, `dashboard.menu_group`). They are not read and must not be removed when undoing changes made here.
@@ -514,12 +533,13 @@ src/lib/periods.js              periods in local time and consumption per period
 src/lib/background.js           background image per page: settings, scaling and compression
 src/lib/local.js                local mode (edge app): pages, start page, excluded widget types, sign-in
 src/lib/edge.js                 the edge client's connection to IoT Open (box/event/status): stale values, commands
+src/lib/global.js               global dashboard: sources and groups, g:<iid>:<key> widget keys, status summary per installation
 scripts/build-local.mjs         the dashboard as one HTML file for the edge app
 src/context/AppContext.jsx      session and installations
 src/context/useInstallation.js  REST snapshot + MQTT live values + evt events for one installation
 src/components/widgets/         widget types, timeline, multi-series graph, range/zoom
 src/components/                 editors (WidgetEditor, TimelineEditor, AddWidget, InstallationSettings)
-src/pages/                      Login, Installations, Dashboard
+src/pages/                      Login, Installations, Dashboard, GlobalDashboard (InstallationPage picks one)
 nginx/                          proxy, security headers, start-up check of LYNX_URL
 mock/server.mjs                 dependency-free mock of IoT Open (REST + MQTT) for local development
 ```
