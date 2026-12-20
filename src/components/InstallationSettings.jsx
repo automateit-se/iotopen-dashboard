@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Modal, Field, errText } from './Modal.jsx';
 import { toHex } from './ColorPicker.jsx';
+import { GLOBAL_META, isGlobal } from '../lib/global.js';
 import { INST_META, LAYOUT_FILE, LOGO_FILE, LOGO_MAX_BYTES, THEME_GROUPS, THEME_META, checkLogo, writeInstallationMeta, writeLogo } from '../lib/dashboard.js';
 
 const validColor = (v) => !v || CSS.supports('color', v);
@@ -10,6 +11,7 @@ export function InstallationSettings({ inst, user, logo, onSaved, onClose }) {
   const m = inst.meta || {};
   const [title, setTitle] = useState(m[INST_META.title] || '');
   const [admins, setAdmins] = useState(m[INST_META.admins] || '');
+  const [global, setGlobal] = useState(isGlobal(m));
   const [colors, setColors] = useState(() => Object.fromEntries(THEME_META.map((t) => [t.key, m[t.key] || ''])));
   // the colour in effect for a key: its own value, else the colour it follows (e.g. title -> primary), else the default
   const effective = (key) => {
@@ -51,7 +53,7 @@ export function InstallationSettings({ inst, user, logo, onSaved, onClose }) {
       }
       const bad = THEME_META.find((t) => !validColor(colors[t.key].trim()));
       if (bad) throw new Error(`${bad.label}: "${colors[bad.key]}" är ingen giltig CSS-färg.`);
-      await writeInstallationMeta(inst, { [INST_META.title]: title, [INST_META.admins]: admins, ...colors });
+      await writeInstallationMeta(inst, { [INST_META.title]: title, [INST_META.admins]: admins, [GLOBAL_META]: global ? '1' : '', ...colors });
       if (logoFile !== undefined) await writeLogo(inst.id, logoFile);
       await onSaved();
     } catch (e) {
@@ -84,6 +86,11 @@ export function InstallationSettings({ inst, user, logo, onSaved, onClose }) {
       </Field>
       <Field label="Administratörer" help={`meta ${INST_META.admins}. Användar-id eller e-post, kommaseparerat. Tomt = alla som har skrivrätt i IoT Open. Du är ${user.email || ''} (id ${user.id}).`}>
         <input value={admins} onChange={(e) => setAdmins(e.target.value)} placeholder={`${user.email || user.id}`} />
+      </Field>
+      <Field label="Global dashboard" help={`meta ${GLOBAL_META} = 1. Installationen visar då widgets från andra installationer i stället för sina egna. Passar en installation som bara håller dashboarden.`}>
+        <label className="check">
+          <input type="checkbox" checked={global} onChange={(e) => setGlobal(e.target.checked)} /> Visa widgets från flera installationer
+        </label>
       </Field>
       <Field
         label="Logotyp"

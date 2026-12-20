@@ -217,6 +217,29 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 .inst-sort { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .inst-sort select { width: auto; }
 .inst-section + .inst-section { margin-top: 22px; }
+.inst-global { border-style: dashed; }
+/* ---- global dashboard ---- */
+.back-link { display: inline-block; color: var(--muted); margin-bottom: 4px; }
+.g-source { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-tile header h3 { line-height: 1.2; }
+.g-controls { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.g-controls select { width: auto; font-size: 12px; padding: 2px 4px; }
+.g-controls .g-next svg { transform: rotate(180deg); }
+.g-scroll { overflow: auto; }
+.tile-body.g-scroll { justify-content: flex-start; }
+.g-overview { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; align-content: start; }
+.g-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); }
+.g-name { display: grid; color: var(--text); min-width: 0; }
+.g-name:hover strong { color: var(--accent); }
+.g-facts { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.g-chip { padding: 2px 8px; border-radius: 99px; font-weight: 600; white-space: nowrap; }
+.g-chip.ok { color: var(--status-ok); background: color-mix(in srgb, var(--status-ok) 12%, var(--surface)); }
+.g-chip.warn { color: var(--status-warn-text); background: color-mix(in srgb, var(--status-warn) 16%, var(--surface)); }
+.g-chip.crit { color: var(--status-crit); background: color-mix(in srgb, var(--status-crit) 12%, var(--surface)); }
+.g-chip.mute { color: var(--muted); background: var(--surface); }
+.g-groups { margin: -4px 0 10px; }
+.g-add-overview { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 14px; }
+.g-pick li { align-items: center; }
 .inst-section h2 { font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 0 0 10px; }
 /* edge client status on an installation card, as in App Management */
 .inst > .edge-state, .edge-state { align-self: flex-start; flex: none; display: inline-flex; white-space: nowrap; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 99px; }

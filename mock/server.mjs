@@ -60,14 +60,16 @@ setTimeout(() => {
   }
 });
 const installations = [
-  { id: 1001, name: 'Kontoret', client_id: 5001, organization_id: 1 },
+  { id: 1001, name: 'Kontoret', client_id: 5001, organization_id: 1, meta: { 'dashboard.group': 'Demo' } },
   { id: 1002, name: 'Lagret', client_id: 5002, organization_id: 1 },
-  { id: 1003, name: 'Gården', client_id: 5003, organization_id: 1, meta: { 'dashboard.title': 'Gårdens energi' } },
+  { id: 1003, name: 'Gården', client_id: 5003, organization_id: 1, meta: { 'dashboard.title': 'Gårdens energi', 'dashboard.group': 'Demo, Energi' } },
   // empty installations, so the list has something to filter and search
   { id: 1004, name: 'Butiken', client_id: 5004, organization_id: 1, meta: { 'dashboard.title': 'Butik och kyl' } },
   { id: 1005, name: 'Förrådet', client_id: 5005, organization_id: 1 },
   { id: 1006, name: 'Sommarstugan', client_id: 5006, organization_id: 1 },
   { id: 1007, name: 'Verkstaden', client_id: 5007, organization_id: 1 },
+  // a global dashboard: holds only the layout, shows widgets from the installations in the group Demo
+  { id: 1008, name: 'Översikt', client_id: 5008, organization_id: 1, meta: { 'dashboard.global': '1', 'dashboard.title': 'Alla anläggningar' } },
 ].map((i) => ({ capabilities: [], assigned: true, users: [1], notes: '', meta: {}, protected_meta: {}, ...i }));
 
 const devices = [];
@@ -623,6 +625,18 @@ addFile(1001, 'planritning-kok.svg', 'image/svg+xml', Buffer.from('<svg xmlns="h
   };
   farm.loads[0].energy.meta['dashboard.widget'] = 'consumption';
   addFile(1003, 'dashboard-layout.json', 'application/json', Buffer.from(JSON.stringify(layout, null, 2)));
+  // the global dashboard Översikt (1008): the group Demo, an overview and widgets from Gården and Kontoret
+  const global = {
+    version: 2,
+    global: { ids: [], groups: ['Demo'] },
+    widgets: {
+      overview: { order: 0, w: 8, h: 2 },
+      'g:1003:e:flow': { order: 1, w: 4, h: 3 },
+      [`g:1003:${f(farm.socFn)}`]: { order: 2 },
+      'g:1001:c:Temperaturer': { order: 3, w: 4, h: 2 },
+    },
+  };
+  addFile(1008, 'dashboard-layout.json', 'application/json', Buffer.from(JSON.stringify(global, null, 2)));
 }
 addFile(1001, 'planritning-kontoret.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260"><rect width="400" height="260" fill="#f4f7f9"/><g fill="none" stroke="#0d3e53" stroke-width="6"><rect x="20" y="20" width="360" height="220"/><path d="M200 20v90M200 150v90M20 130h120M260 130h120"/></g><g font-family="sans-serif" font-size="18" fill="#0d3e53"><text x="60" y="80">Kontor</text><text x="250" y="80">Mötesrum</text><text x="60" y="200">Kök</text><text x="250" y="200">Entré</text></g><circle cx="300" cy="215" r="8" fill="#16a34a"/></svg>'));
 

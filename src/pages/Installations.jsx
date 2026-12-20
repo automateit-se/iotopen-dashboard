@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext.jsx';
 import { Icon } from '../components/icons.jsx';
 import { useEdgePresence } from '../lib/edgePresence.js';
-import { EDGE_FILTERS, DASH_FILTERS, SORTS, filterInstallations, filterCounts, dashTitle, toggleFavourite, pick } from '../lib/instList.js';
+import { EDGE_FILTERS, DASH_FILTERS, SORTS, filterInstallations, filterCounts, dashTitle, matches, toggleFavourite, pick } from '../lib/instList.js';
 import { loadPrefs, savePrefs } from '../lib/instPrefs.js';
+import { isGlobal } from '../lib/global.js';
 
 /** Online / Offline for an installation with an edge client, as App Management shows it; nothing without one. */
 function EdgeBadge({ state }) {
@@ -56,7 +57,10 @@ function Chips({ label, options, value, counts, onChange }) {
 }
 
 export default function Installations() {
-  const { installations } = useApp();
+  const { installations: all } = useApp();
+  // global dashboards (dashboard.global = 1) get their own section; the filters are about the others
+  const globals = all.filter((i) => isGlobal(i.meta));
+  const installations = all.filter((i) => !isGlobal(i.meta));
   const presence = useEdgePresence(installations);
   const [prefs, setPrefs] = useState(loadPrefs);
   useEffect(() => savePrefs(prefs), [prefs]);
@@ -74,14 +78,31 @@ export default function Installations() {
   const recent = filtered ? [] : pick(installations, prefs.recent).filter((i) => !favs.has(i.id));
   const many = installations.length > 1;
   const card = (i) => <Card key={i.id} inst={i} state={presence[i.client_id]} fav={favs.has(i.id)} onFav={onFav} />;
+  const globalShown = globals.filter((i) => matches(i, prefs.q));
 
   return (
     <div className="page">
       <div className="page-head">
         <h1>Installationer</h1>
-        {(installations.length > 6 || prefs.q) && <input className="search" type="search" placeholder="Sök namn, titel eller id…" aria-label="Sök installation" value={prefs.q} onChange={(e) => set('q')(e.target.value)} />}
+        {(all.length > 6 || prefs.q) && <input className="search" type="search" placeholder="Sök namn, titel eller id…" aria-label="Sök installation" value={prefs.q} onChange={(e) => set('q')(e.target.value)} />}
       </div>
-      {!installations.length && <p className="muted">Ditt konto har inga installationer i IoT Open.</p>}
+      {!all.length && <p className="muted">Ditt konto har inga installationer i IoT Open.</p>}
+      {globalShown.length > 0 && (
+        <section className="inst-section">
+          <h2>Globala dashboards</h2>
+          <div className="inst-list">
+            {globalShown.map((i) => (
+              <a key={i.id} className="inst inst-global" href={`#/i/${i.id}`}>
+                <Icon name="chart" />
+                <span className="grow">
+                  <strong>{dashTitle(i) || i.name || `Installation ${i.id}`}</strong>
+                  <span className="muted small">Visar flera installationer · id {i.id}</span>
+                </span>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
       {many && (
         <div className="inst-tools">
           <Chips label="Edge-klient" options={EDGE_FILTERS} value={opts.edge} counts={counts.edge} onChange={set('edge')} />
@@ -111,7 +132,7 @@ export default function Installations() {
         </section>
       )}
       <section className="inst-section">
-        {(favList.length > 0 || recent.length > 0) && <h2>Alla installationer</h2>}
+        {(favList.length > 0 || recent.length > 0 || globalShown.length > 0) && <h2>Alla installationer</h2>}
         {installations.length > 0 && !shown.length && <p className="muted">Inga installationer matchar sökningen och filtren.</p>}
         <div className="inst-list">{shown.map(card)}</div>
       </section>
