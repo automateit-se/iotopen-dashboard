@@ -1053,3 +1053,30 @@ textarea { resize: vertical; min-height: 80px; }
 .kpi-tools { align-items: center; margin-bottom: 4px; }
 .energy-picked { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
 .energy-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* global widgets of their own */
+.btn.small { padding: 3px 10px; font-size: 13px; }
+.g-add-head { font-size: 14px; margin: 6px 0 8px; }
+.g-items { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 6px; }
+.g-items li { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.g-items .g-item-what { flex: 1 1 160px; min-width: 0; }
+.g-items input { flex: 1 1 180px; min-width: 0; }
+.g-picker { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 10px 0 14px; background: var(--surface-2); }
+.g-picker .field { flex: 1 1 200px; margin-bottom: 8px; }
+.g-tree { max-height: 300px; overflow: auto; display: grid; gap: 4px; }
+.g-tree details { background: var(--surface); border-radius: 6px; padding: 4px 8px; }
+.g-tree summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.g-tree ul { list-style: none; margin: 0; padding: 0 0 4px; display: grid; gap: 2px; }
+.g-tree li { align-items: center; padding: 3px 0; border-top: 1px solid var(--border); }
+.g-compare { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; align-content: start; }
+.g-compare li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(60px, 34%) auto; align-items: center; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--border); }
+.g-compare li:last-child { border-bottom: 0; }
+.g-compare-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.g-compare-name:hover { color: var(--accent); }
+.g-compare-spark { height: 28px; display: flex; min-width: 0; }
+.g-compare-spark .spark { gap: 0; }
+.g-compare-spark .muted.small { display: none; }
+.g-compare-val { font-weight: 700; white-space: nowrap; text-align: right; font-size: 15px; }
+.g-compare li:not(:has(.g-compare-spark)) { grid-template-columns: minmax(0, 1fr) auto; }
+.g-items .g-up svg { transform: rotate(90deg); }
+.g-items .g-down svg { transform: rotate(-90deg); }
