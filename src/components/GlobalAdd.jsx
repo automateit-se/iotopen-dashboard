@@ -12,7 +12,7 @@ async function widgetsOf(iid, ctx) {
 }
 
 /** Adds the overview, or a widget from a source's own dashboard (it looks as it does there). */
-export function GlobalAdd({ sources, ctxs, hasOverview, shown, onAdd, onClose, globalKey }) {
+export function GlobalAdd({ sources, ctxs, hasOverview, shown, onAdd, onCustom, onClose, globalKey }) {
   const [iid, setIid] = useState(sources[0]?.id ?? '');
   const [list, setList] = useState(null);
   const [error, setError] = useState('');
@@ -41,6 +41,15 @@ export function GlobalAdd({ sources, ctxs, hasOverview, shown, onAdd, onClose, g
 
   return (
     <Modal title="Lägg till widget" onClose={onClose}>
+      <div className="g-add-overview">
+        <div>
+          <strong>Egen widget</strong>
+          <div className="muted small">Graf, jämförelse, värde eller mätare med funktioner från en eller flera installationer, t.ex. temperaturen i två installationer i samma graf.</div>
+        </div>
+        <button type="button" className="btn primary" disabled={busy} onClick={onCustom}>
+          Bygg
+        </button>
+      </div>
       {!hasOverview && (
         <div className="g-add-overview">
           <div>
@@ -56,6 +65,7 @@ export function GlobalAdd({ sources, ctxs, hasOverview, shown, onAdd, onClose, g
         <p className="muted small">Inga källor ännu. Välj installationer eller grupper under Källor.</p>
       ) : (
         <>
+          <h3 className="g-add-head">Kopia av en widget från en källa</h3>
           <Field label="Från installation" help="Widgets från installationens egen dashboard. De ser likadana ut som där.">
             <select value={iid} onChange={(e) => setIid(e.target.value)}>
               {sources.map((s) => (

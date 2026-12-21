@@ -625,6 +625,7 @@ addFile(1001, 'planritning-kok.svg', 'image/svg+xml', Buffer.from('<svg xmlns="h
   };
   farm.loads[0].energy.meta['dashboard.widget'] = 'consumption';
   addFile(1003, 'dashboard-layout.json', 'application/json', Buffer.from(JSON.stringify(layout, null, 2)));
+  const byName = (iid, name) => ({ iid, fid: functions.find((x) => x.installation_id === iid && x.meta.name === name).id });
   // the global dashboard Översikt (1008): the group Demo, an overview and widgets from Gården and Kontoret
   const global = {
     version: 2,
@@ -634,6 +635,9 @@ addFile(1001, 'planritning-kok.svg', 'image/svg+xml', Buffer.from('<svg xmlns="h
       'g:1003:e:flow': { order: 1, w: 4, h: 3 },
       [`g:1003:${f(farm.socFn)}`]: { order: 2 },
       'g:1001:c:Temperaturer': { order: 3, w: 4, h: 2 },
+      // widgets of its own: functions from two installations in one widget
+      'x:1': { order: 4, w: 4, h: 2, type: 'multichart', name: 'Ute', icon: 'thermometer', hours: 24, items: [byName(1001, 'Utetemperatur'), byName(1003, 'Utetemperatur')] },
+      'x:2': { order: 5, w: 4, h: 2, type: 'compare', name: 'Temperaturer', icon: 'thermometer', hours: 24, items: [byName(1001, 'Temperatur'), byName(1001, 'Utetemperatur'), { ...byName(1003, 'Utetemperatur'), label: 'Gården ute' }] },
     },
   };
   addFile(1008, 'dashboard-layout.json', 'application/json', Buffer.from(JSON.stringify(global, null, 2)));

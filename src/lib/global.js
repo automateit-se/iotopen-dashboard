@@ -7,7 +7,9 @@
 //   global: { ids: [installation id, …], groups: ['Energi', …] }
 //   widgets: { 'overview': { order, w, h }, 'g:<installation id>:<widget key>': { order, w, h }, … }
 // where <widget key> is the key of the widget on the source's own dashboard (f:<id>, d:<id>, c:<name> …), so the
-// widget looks as it does there.
+// widget looks as it does there, and
+//   'x:<n>': { order, w, h, type, name, icon, color, hours, spark, items: [{ iid, fid, label }, …] }
+// for a widget of its own built from functions in any installations (nothing is written to those functions).
 
 export const GLOBAL_META = 'dashboard.global';
 export const GROUP_META = 'dashboard.group';
@@ -67,11 +69,43 @@ export function parseGlobalKey(k) {
   return m ? { iid: Number(m[1]), key: m[2] } : null;
 }
 
-/** The widgets of a global layout in order: [{ key, layout, source: { iid, key } | null }] (overview: source null). */
+/** Whether a layout key is a global widget of its own (x:<n>). */
+export const isCustomKey = (k) => /^x:\d+$/.test(String(k || ''));
+
+/** A free key for a new widget of its own. */
+export function nextCustomKey(widgets) {
+  const n = Object.keys(widgets || {}).filter(isCustomKey).map((k) => Number(k.slice(2)));
+  return `x:${Math.max(0, ...n) + 1}`;
+}
+
+/** The kinds of widget of its own: id (the widget component), label, one function only, default size. */
+export const CUSTOM_TYPES = [
+  { id: 'multichart', label: 'Graf', help: 'Linjer från en eller flera installationer i samma graf.', single: false, w: 4, h: 2 },
+  { id: 'compare', label: 'Jämförelse', help: 'En rad per funktion: installation, värde, status och en minigraf.', single: false, w: 4, h: 2 },
+  { id: 'value', label: 'Värde', help: 'Ett värde från en installation.', single: true, w: 2, h: 1 },
+  { id: 'gauge', label: 'Mätare', help: 'Ett värde som en mätare.', single: true, w: 2, h: 2 },
+];
+export const customType = (id) => CUSTOM_TYPES.find((t) => t.id === id) || CUSTOM_TYPES[0];
+
+/** The functions of a widget of its own: [{ iid, fid, label }], invalid and repeated ones left out. */
+export function itemsOf(l) {
+  const seen = new Set();
+  const out = [];
+  for (const it of Array.isArray(l?.items) ? l.items : []) {
+    const iid = Number(it?.iid);
+    const fid = Number(it?.fid);
+    if (!Number.isInteger(iid) || iid <= 0 || !Number.isInteger(fid) || fid <= 0 || seen.has(`${iid}:${fid}`)) continue;
+    seen.add(`${iid}:${fid}`);
+    out.push({ iid, fid, label: String(it.label ?? '').trim() });
+  }
+  return out;
+}
+
+/** The widgets of a global layout in order: [{ key, layout, source: { iid, key } | null, items }] (overview: source null). */
 export function globalEntries(layout) {
   return Object.entries(layout?.widgets || {})
-    .filter(([k, l]) => l && !l.removed && (k === OVERVIEW_KEY || parseGlobalKey(k)))
-    .map(([key, l]) => ({ key, layout: l, source: parseGlobalKey(key) }))
+    .filter(([k, l]) => l && !l.removed && (k === OVERVIEW_KEY || parseGlobalKey(k) || isCustomKey(k)))
+    .map(([key, l]) => ({ key, layout: l, source: parseGlobalKey(key), items: isCustomKey(key) ? itemsOf(l) : null }))
     .sort((a, b) => (Number(a.layout.order) || 0) - (Number(b.layout.order) || 0) || a.key.localeCompare(b.key));
 }
 
@@ -79,7 +113,10 @@ export function globalEntries(layout) {
 export function neededSources(entries, sources) {
   const ids = new Set();
   if (entries.some((e) => e.key === OVERVIEW_KEY)) for (const s of sources) ids.add(s.id);
-  for (const e of entries) if (e.source) ids.add(e.source.iid);
+  for (const e of entries) {
+    if (e.source) ids.add(e.source.iid);
+    for (const it of e.items || []) ids.add(it.iid);
+  }
   const all = [...ids];
   return { ids: all.slice(0, MAX_SOURCES), capped: all.length > MAX_SOURCES };
 }
@@ -111,4 +148,100 @@ export function moveEntry(entries, key, step) {
   if (i < 0 || j < 0 || j >= keys.length) return Object.fromEntries(keys.map((k, n) => [k, n]));
   [keys[i], keys[j]] = [keys[j], keys[i]];
   return Object.fromEntries(keys.map((k, n) => [k, n]));
+}
+
+// ---- widgets of its own: functions from several installations in one widget -------------------------------------
+// Two installations may use the same topic, so each function gets a topic of its own here: "@<iid>/<topic>". It is
+// never sent anywhere; values, live messages and history are read from the function's own installation.
+
+/** The topic a function from installation iid has inside a widget of its own. */
+export const mixedTopic = (iid, topic) => `@${Number(iid)}/${topic}`;
+
+/** { iid, topic } of a mixed topic, or null. */
+export function parseMixedTopic(t) {
+  const m = /^@(\d+)\/(.+)$/.exec(String(t || ''));
+  return m ? { iid: Number(m[1]), topic: m[2] } : null;
+}
+
+/** IoT Open's topic without the client id in front (as the dashboard keeps it). */
+const bare = (t) => (typeof t === 'string' ? t.replace(/^\d+\//, '') : '');
+
+/**
+ * The functions of a widget of its own, ready for the ordinary widget components: a copy of each function whose
+ * topic_read is the mixed topic and whose name is the label (or "Installation · Funktion"), with __iid and __fn (the
+ * function itself). rawOf(iid) is the installation's snapshot ({ functions }) or null, state(iid) is 'loading',
+ * 'access' (no access) or 'ok', nameOf(iid) the installation's name. `missing` lists the others with a reason:
+ * 'loading', 'access' or 'gone' (the function is no longer there or has no topic_read).
+ */
+export function mixFunctions(items, { rawOf, state, nameOf, nameOfFn }) {
+  const fns = [];
+  const missing = [];
+  for (const it of items) {
+    const st = state(it.iid);
+    if (st !== 'ok') {
+      missing.push({ ...it, reason: st });
+      continue;
+    }
+    const f = (rawOf(it.iid)?.functions || []).find((x) => Number(x.id) === it.fid);
+    const topic = bare(f?.meta?.topic_read);
+    if (!f || !topic) {
+      missing.push({ ...it, reason: 'gone' });
+      continue;
+    }
+    const label = it.label || `${nameOf(it.iid)} · ${nameOfFn(f)}`;
+    fns.push({ ...f, meta: { ...f.meta, topic_read: mixedTopic(it.iid, topic), 'dashboard.nickname': label }, __iid: it.iid, __fn: f });
+  }
+  return { fns, missing };
+}
+
+/** The mixed topics in a list, per installation: Map(iid -> [original topic]) and the way back to the mixed one. */
+export function topicsByInstallation(topics) {
+  const by = new Map();
+  for (const t of topics) {
+    const m = parseMixedTopic(t);
+    if (!m) continue;
+    if (!by.has(m.iid)) by.set(m.iid, []);
+    by.get(m.iid).push(m.topic);
+  }
+  return by;
+}
+
+/**
+ * The history of several installations as one (lib/history.js loadHistory's shape): parts = [{ iid, res }] where
+ * res is that installation's result, or { error } when it could not be read. Throws the first error when none
+ * could be read. The interval only depends on the window, so all parts have the same one.
+ */
+export function mergeHistory(parts) {
+  const ok = parts.filter((p) => p.res && !p.error);
+  if (!ok.length && parts.length) throw parts[0].error || new Error('Kunde inte läsa historiken');
+  const byTopic = new Map();
+  let aggr = null;
+  let capped = false;
+  let truncatedFrom = null;
+  let total = 0;
+  for (const { iid, res } of ok) {
+    for (const [t, points] of res.byTopic) byTopic.set(mixedTopic(iid, t), points);
+    if (res.aggr && !aggr) aggr = res.aggr;
+    else if (aggr && res.aggr && res.aggr.band === false) aggr = { ...aggr, band: false };
+    capped = capped || !!res.capped;
+    if (res.truncatedFrom != null) truncatedFrom = Math.max(truncatedFrom ?? 0, res.truncatedFrom);
+    total += Number(res.total) || 0;
+  }
+  return { byTopic, aggr, capped, truncatedFrom, total, failed: parts.length - ok.length };
+}
+
+/**
+ * Functions with the same name as fn (case and spaces ignored) in other installations: lists = [{ iid, functions }],
+ * name(f) gives a function's name. Only functions with a topic_read; at most one per installation (the first).
+ */
+export function sameNamed(fn, lists, name) {
+  const key = (f) => String(name(f) || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const want = key(fn);
+  if (!want) return [];
+  const out = [];
+  for (const { iid, functions } of lists) {
+    const f = (functions || []).find((x) => key(x) === want && bare(x.meta?.topic_read));
+    if (f) out.push({ iid, fid: Number(f.id) });
+  }
+  return out;
 }

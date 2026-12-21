@@ -394,9 +394,10 @@ A global dashboard shows widgets and a status overview from several installation
 - Create an installation in IoT Open for the global dashboard, open it in the dashboard and tick *Global dashboard* in Settings (metadata `dashboard.global` = `1` on the installation). The installation list then shows it under *Globala dashboards*.
 - Choose the sources under *Källor* in edit mode: installations picked one by one, and/or groups. A group is a name in `dashboard.group` on a source installation, comma separated (for example `North, Energy`). Matching ignores case.
 - *Lägg till widget* adds the overview (*Installationsöversikt*: edge client status and the number of functions with Critical, Warning or no report per installation, each row linking to that installation) or a widget from a source installation's own dashboard. The widget is shown as the source defines it: change it on the source installation.
-- In edit mode each tile can get its own width, be moved earlier or later, or be removed. The height follows the source.
+- *Lägg till widget → Egen widget* builds a widget of the global dashboard's own from functions in one or more installations, picked per installation, device and function: *Graf* (lines from several installations in one graph, for example the temperature in two installations), *Jämförelse* (one row per function with its installation, value, status and a small curve), *Värde* or *Mätare*. *Alla källor* next to a function adds the function with the same name from every source. Each line or row can get a name of its own; the default is "Installation · Function". The functions' own metadata (format, unit, limits, colour) is used, and nothing is written to them.
+- In edit mode each tile can get its own width, be moved earlier or later, or be removed. A copied widget keeps the source's height; a widget of its own is changed with its edit button.
 
-The sources and widgets are saved in the holder's `dashboard-layout.json`: `global` holds `{ "ids": [...], "groups": [...] }`, and a widget from a source is stored under the key `g:<installation id>:<widget key>` (the overview under `overview`).
+The sources and widgets are saved in the holder's `dashboard-layout.json`: `global` holds `{ "ids": [...], "groups": [...] }`, a widget from a source is stored under the key `g:<installation id>:<widget key>` (the overview under `overview`), and a widget of its own under `x:<n>` with `type`, `name`, `icon`, `color`, `hours`, `spark` and `items: [{ "iid": …, "fid": …, "label": … }]`. Its values, live updates and history are read from each function's own installation. Global widgets only show values; they cannot control anything.
 
 Limits:
 
@@ -487,7 +488,7 @@ IoT Open stores a metadata value as at most 1024 characters of Windows-1252 (Mar
 | Background image of a page    | File `dashboard-bg-<page id>.jpg` on the installation + `background` on the page in `dashboard-layout.json` | *Ta bort bilden* in the page editor, or delete the file under *Files* |
 | Move or resize a widget       | Only `dashboard-layout.json`                                                                 | Delete the file under the installation's *Files* for the default layout         |
 | Settings                      | `PUT …/installation/{iid}/meta/dashboard.*` (title, admins, colours)                         | Remove the keys in Lynx, or empty the fields                                    |
-| Global dashboard             | `dashboard.global` on the holder installation, `global` and `g:<iid>:<key>` / `overview` in its `dashboard-layout.json`. Nothing is written to the source installations | Untick *Global dashboard* in Settings, or remove the key in Lynx; delete the layout file for an empty page |
+| Global dashboard             | `dashboard.global` on the holder installation, `global` and `g:<iid>:<key>` / `x:<n>` / `overview` in its `dashboard-layout.json`. Nothing is written to the source installations | Untick *Global dashboard* in Settings, or remove the key in Lynx; delete the layout file for an empty page |
 | Profile (*Dela → Profiler*)   | Only `dashboard-layout.json` (`profiles`)                                                    | *Ta bort* in the profile                                                        |
 | Share (*Dela → Delningar*)    | A user (`POST …/user`, role *user*, metadata `dashboard.share`), added to the installation's `users`, and a key for it | *Ta bort* on the share, or delete the user in IoT Open                          |
 | Sign out old sign-ins         | `DELETE …/user/me/security/token/{id}` for login tokens only                                 | Sign in again on that device                                                    |
@@ -533,7 +534,7 @@ src/lib/periods.js              periods in local time and consumption per period
 src/lib/background.js           background image per page: settings, scaling and compression
 src/lib/local.js                local mode (edge app): pages, start page, excluded widget types, sign-in
 src/lib/edge.js                 the edge client's connection to IoT Open (box/event/status): stale values, commands
-src/lib/global.js               global dashboard: sources and groups, g:<iid>:<key> widget keys, status summary per installation
+src/lib/global.js               global dashboard: sources and groups, g:<iid>:<key> and x:<n> widgets, mixed topics and history, status summary
 scripts/build-local.mjs         the dashboard as one HTML file for the edge app
 src/context/AppContext.jsx      session and installations
 src/context/useInstallation.js  REST snapshot + MQTT live values + evt events for one installation

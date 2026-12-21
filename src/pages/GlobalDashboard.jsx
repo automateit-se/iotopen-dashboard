@@ -5,13 +5,15 @@ import { WIDGET_COMPONENTS } from '../components/widgets/Widgets.jsx';
 import { InstallationSettings } from '../components/InstallationSettings.jsx';
 import { GlobalSources } from '../components/GlobalSources.jsx';
 import { GlobalAdd } from '../components/GlobalAdd.jsx';
+import { GlobalWidgetEditor } from '../components/GlobalWidgetEditor.jsx';
+import { useMixedCtx, MissingNote, customWidget, componentFor, silentOf } from '../components/GlobalWidget.jsx';
 import { errText } from '../components/Modal.jsx';
 import { Icon } from '../components/icons.jsx';
 import { worstStatus, staleOf, staleDevice, statusOf } from '../lib/status.js';
 import { isBridgeStatus, sinceText, widgetEdgeStale } from '../lib/edge.js';
 import { INST_META, WIDTH_OPTIONS, applyTheme, isAdmin, widgetFunctions } from '../lib/dashboard.js';
 import { rememberOpened } from '../lib/instPrefs.js';
-import { OVERVIEW_KEY, MAX_SOURCES, isGlobal, globalOf, sourcesOf, globalEntries, neededSources, summaryOf, moveEntry, globalKey } from '../lib/global.js';
+import { OVERVIEW_KEY, MAX_SOURCES, isGlobal, globalOf, sourcesOf, globalEntries, neededSources, summaryOf, moveEntry, globalKey, customType, nextCustomKey } from '../lib/global.js';
 
 function useColumns() {
   const calc = () => (window.innerWidth < 640 ? 2 : window.innerWidth < 1000 ? 4 : window.innerWidth < 1400 ? 6 : 8);
@@ -131,6 +133,51 @@ function SourceTile({ entry, ctx, source, cols, editing, controls }) {
   );
 }
 
+/** A global widget of its own: functions from one or more installations, shown by the ordinary widget components. */
+function CustomTile({ entry, ctxs, version, state, nameOf, cols, editing, controls }) {
+  const t = customType(entry.layout.type);
+  const { ctx, fns, missing } = useMixedCtx(entry.items, ctxs, version, { state, nameOf });
+  const w = customWidget(entry, fns, t);
+  const C = componentFor(w.type);
+  const loading = missing.some((m) => m.reason === 'loading');
+  const stale = fns.length ? silentOf(w, ctx.raw) : null;
+  const st = stale ? null : worstStatus(fns.filter((f) => !staleOf(f, ctx.raw)).map((f) => [f, ctx.valueOf(f)?.value]));
+  const h = Number(w.layout.h) || 1;
+  const span = Number(w.layout.w) || 2;
+  const where = t.single && entry.items[0] ? nameOf(entry.items[0].iid) : '';
+  let body;
+  if (!entry.items.length) body = <div className="muted small">Inga funktioner valda. Ändra widgeten i redigeringsläget.</div>;
+  else if (!fns.length) body = <div className="muted small">{loading ? 'Hämtar…' : <MissingNote missing={missing} nameOf={nameOf} />}</div>;
+  else
+    body = (
+      <>
+        {C ? <C w={w} ctx={ctx} iid={fns[0].__iid} admin={false} viewOnly /> : <div className="muted small">Okänd widgettyp "{w.type}".</div>}
+        {!t.single && <MissingNote missing={missing} nameOf={nameOf} />}
+      </>
+    );
+  return (
+    <section
+      className={`tile g-tile ${editing ? 'editing' : ''} ${st && st.level > 0 ? `status-${st.level}` : ''} ${stale ? 'stale' : ''} ${h < 1 ? 'half' : ''}`}
+      style={{ gridColumn: `span ${Math.min(span, cols)}`, gridRow: `span ${Math.max(1, Math.round(h * 2))}`, '--tile-color': w.color || undefined }}>
+      <header>
+        {w.icon && <Icon name={w.icon} size={18} className="tile-icon" />}
+        <h3 title={where ? `${w.name} - ${where}` : w.name}>
+          {w.name}
+          {where && <span className="g-source">{where}</span>}
+        </h3>
+        {stale && (
+          <span className="stale-badge" title={`metric_monitor: ${stale.text}`}>
+            Tyst
+          </span>
+        )}
+        {st && <span className={`status-badge s${st.level}`}>{st.text}</span>}
+        {editing && controls}
+      </header>
+      <div className={`tile-body ${w.type === 'compare' ? 'g-scroll' : ''}`}>{body}</div>
+    </section>
+  );
+}
+
 /**
  * A global dashboard: widgets from other installations of the same IoT Open instance, and an overview of them. Its
  * own installation (dashboard.global = 1) holds the layout, the title, the colours and the administrators.
@@ -157,7 +204,7 @@ export default function GlobalDashboard({ iid, onMode }) {
 
   // the sources' live data, reported by their loaders
   const store = useRef(new Map());
-  const [, setVersion] = useState(0);
+  const [version, setVersion] = useState(0);
   const onCtx = useCallback((id, ctx) => {
     if (ctx) store.current.set(id, ctx);
     else store.current.delete(id);
@@ -171,6 +218,17 @@ export default function GlobalDashboard({ iid, onMode }) {
   const needed = neededSources(entries, sources);
   const byId = new Map(installations.map((i) => [i.id, i]));
   const title = String(inst?.meta?.[INST_META.title] || '').trim() || inst?.name || 'Global dashboard';
+  // what a global widget of its own may pick from: every installation the viewer sees, except global dashboards
+  const pickable = installations.filter((i) => i.id !== Number(iid) && !isGlobal(i.meta)).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'sv'));
+  const nameOf = (id) => byId.get(id)?.name || store.current.get(id)?.inst?.name || `Installation ${id}`;
+  /** 'ok', 'loading' or 'access' for an installation a widget of its own reads from. */
+  const stateOf = (id) => {
+    if (!byId.has(id)) return 'access';
+    const c = store.current.get(id);
+    if (c?.raw) return 'ok';
+    if (c?.error) return 'access';
+    return needed.ids.includes(id) ? 'loading' : 'access';
+  };
 
   const edit = async (fn) => {
     setSaveError('');
@@ -194,13 +252,27 @@ export default function GlobalDashboard({ iid, onMode }) {
       return { ...cur, widgets: { ...(cur.widgets || {}), [key]: { order: max + 1, ...l } } };
     });
   const saveSources = (next) => edit((cur) => ({ ...cur, global: next }));
+  // a widget of its own: a new key, or the same one with its order kept
+  const saveCustom = (key, l) =>
+    updateLayout((cur) => {
+      const widgets = { ...(cur.widgets || {}) };
+      const k = key || nextCustomKey(widgets);
+      const max = Math.max(-1, ...Object.values(widgets).map((v) => Number(v?.order) || 0));
+      widgets[k] = { ...l, order: widgets[k]?.order ?? max + 1 };
+      return { ...cur, widgets };
+    });
 
   const controls = (e) => {
     const i = entries.findIndex((x) => x.key === e.key);
     return (
       <span className="g-controls">
+        {e.items && (
+          <button type="button" className="icon-btn" onClick={() => setDialog({ edit: e })} aria-label="Ändra" title="Ändra widgeten">
+            <Icon name="edit" size={16} />
+          </button>
+        )}
         <select value={String(e.layout.w ?? '')} onChange={(ev) => setWidth(e.key, ev.target.value ? Number(ev.target.value) : undefined)} aria-label="Bredd" title="Bredd">
-          <option value="">Som källan</option>
+          <option value="">{e.items ? 'Standard' : 'Som källan'}</option>
           {WIDTH_OPTIONS.map(([n, l]) => (
             <option key={n} value={n}>
               {l}
@@ -278,7 +350,7 @@ export default function GlobalDashboard({ iid, onMode }) {
         <div className="empty">
           <h2>Inga widgets ännu</h2>
           <p className="muted">
-            En global dashboard visar widgets från andra installationer. Välj först <strong>Källor</strong> (installationer, eller grupper med metadata <code>dashboard.group</code>), lägg sedan till en översikt eller widgets från källornas dashboards.
+            En global dashboard visar widgets från andra installationer. Välj <strong>Källor</strong> (installationer, eller grupper med metadata <code>dashboard.group</code>) och lägg till en översikt eller kopior av källornas widgets, eller bygg egna widgets med funktioner från flera installationer.
           </p>
           {admin && layoutStatus.loaded && (
             <button
@@ -286,9 +358,9 @@ export default function GlobalDashboard({ iid, onMode }) {
               className="btn primary"
               onClick={() => {
                 setEditing(true);
-                setDialog(sources.length ? 'add' : 'sources');
+                setDialog('add');
               }}>
-              {sources.length ? 'Lägg till widget' : 'Välj källor'}
+              Lägg till widget
             </button>
           )}
         </div>
@@ -306,6 +378,8 @@ export default function GlobalDashboard({ iid, onMode }) {
                   <Overview sources={sources.filter((s) => needed.ids.includes(s.id))} ctxs={store.current} />
                 </div>
               </section>
+            ) : e.items ? (
+              <CustomTile key={e.key} entry={e} ctxs={store.current} version={version} state={stateOf} nameOf={nameOf} cols={cols} editing={editing} controls={controls(e)} />
             ) : (
               <SourceTile key={e.key} entry={e} ctx={store.current.get(e.source.iid)} source={byId.get(e.source.iid)} cols={cols} editing={editing} controls={controls(e)} />
             ),
@@ -321,11 +395,32 @@ export default function GlobalDashboard({ iid, onMode }) {
           hasOverview={entries.some((e) => e.key === OVERVIEW_KEY)}
           shown={new Set(entries.map((e) => e.key))}
           onClose={() => setDialog(null)}
+          onCustom={() => setDialog({ edit: null })}
           onAdd={async (key, l) => {
             await add(key, l);
             setDialog(null);
           }}
           globalKey={globalKey}
+        />
+      )}
+      {dialog && typeof dialog === 'object' && (
+        <GlobalWidgetEditor
+          entry={dialog.edit}
+          installations={pickable}
+          sources={sources}
+          ctxs={store.current}
+          onClose={() => setDialog(null)}
+          onRemove={
+            dialog.edit &&
+            (async () => {
+              await remove(dialog.edit.key);
+              setDialog(null);
+            })
+          }
+          onSave={async (l) => {
+            await saveCustom(dialog.edit?.key, l);
+            setDialog(null);
+          }}
         />
       )}
       {dialog === 'settings' && inst && (

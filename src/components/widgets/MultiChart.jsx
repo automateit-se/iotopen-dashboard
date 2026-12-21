@@ -71,7 +71,9 @@ export function MultiChartWidget({ w, ctx, iid, single = false }) {
     setErr('');
     const { from, to, live } = tw.win;
     // one function: IoT Open's min and max per interval too, drawn as a band behind the averages
-    loadHistory(iid, ctx.inst?.client_id, topics, from, to, { mode: 'numeric', method: w.layout.aggr || 'avg', band: single })
+    // a global widget of its own reads each function's history from its own installation (ctx.history)
+    const opts = { mode: 'numeric', method: w.layout.aggr || 'avg', band: single };
+    (ctx.history ? ctx.history(topics, from, to, opts) : loadHistory(iid, ctx.inst?.client_id, topics, from, to, opts))
       .then((h) => alive && setHist(h))
       .catch((e) => alive && setErr(e.status === 403 ? 'Saknar behörighet till loggen' : e.message));
     if (!live) return () => (alive = false);
@@ -248,6 +250,7 @@ export function MultiChartWidget({ w, ctx, iid, single = false }) {
           {hist.aggr.band && single && style === 'line' ? `Linjen visar ${aggrLabel(hist.aggr.method, hist.aggr.interval)}, fältet lägsta och högsta värde.` : `Visar ${aggrLabel(hist.aggr.method, hist.aggr.interval)}.`} Zooma in för fler detaljer.
         </div>
       )}
+      {hist?.failed > 0 && <div className="data-note">Historiken från {hist.failed === 1 ? 'en installation' : `${hist.failed} installationer`} kunde inte läsas.</div>}
       {hist?.capped && <div className="data-note">Visar de första {(30000).toLocaleString('sv-SE')} av {hist.total.toLocaleString('sv-SE')} värden.</div>}
       {!single && (
         <ul className="mchart-legend">

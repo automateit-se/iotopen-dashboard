@@ -71,7 +71,7 @@ export function Sparkline({ fn, ctx, iid, hours = 24, stats = true, axes = false
     setErr('');
     const to = Date.now() / 1000;
     const from = to - hours * 3600;
-    const load = (method) => loadHistory(iid, ctx.inst?.client_id, [topic], from, to, { mode: 'numeric', method });
+    const load = (method) => (ctx.history ? ctx.history([topic], from, to, { mode: 'numeric', method }) : loadHistory(iid, ctx.inst?.client_id, [topic], from, to, { mode: 'numeric', method }));
     load('avg')
       .then(async (avg) => {
         const points = avg.byTopic.get(topic) || [];

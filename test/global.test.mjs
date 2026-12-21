@@ -57,3 +57,64 @@ test('summary and moving', () => {
   assert.deepEqual(moveEntry(e, 'c', -1), { a: 0, c: 1, b: 2 });
   assert.deepEqual(moveEntry(e, 'a', -1), { a: 0, b: 1, c: 2 });
 });
+
+import { isCustomKey, nextCustomKey, itemsOf, mixFunctions, mixedTopic, parseMixedTopic, topicsByInstallation, mergeHistory, sameNamed } from '../src/lib/global.js';
+
+test('widgets of its own: keys, items and needed installations', () => {
+  assert.equal(isCustomKey('x:3'), true);
+  assert.equal(isCustomKey('x:a'), false);
+  assert.equal(nextCustomKey({ 'x:1': {}, 'x:4': {}, overview: {} }), 'x:5');
+  assert.equal(nextCustomKey({}), 'x:1');
+  assert.deepEqual(itemsOf({ items: [{ iid: 1, fid: 10, label: ' Ute ' }, { iid: 1, fid: 10 }, { iid: 'x', fid: 2 }, { iid: 2, fid: 20 }] }), [
+    { iid: 1, fid: 10, label: 'Ute' },
+    { iid: 2, fid: 20, label: '' },
+  ]);
+  const layout = { widgets: { 'x:1': { order: 1, items: [{ iid: 7, fid: 1 }, { iid: 3, fid: 2 }] }, overview: { order: 0 } } };
+  const entries = globalEntries(layout);
+  assert.deepEqual(entries.map((e) => e.key), ['overview', 'x:1']);
+  assert.deepEqual(neededSources(entries, [{ id: 3 }]).ids.sort(), [3, 7]);
+});
+
+test('mixed functions keep each installation apart', () => {
+  const raw = {
+    1: { functions: [{ id: 10, type: 'temperature', meta: { name: 'Temperatur', topic_read: '5001/obj/t' } }, { id: 11, meta: { name: 'Utan topic' } }] },
+    2: { functions: [{ id: 20, type: 'temperature', meta: { name: 'Temperatur', topic_read: 'obj/t' } }] },
+  };
+  const { fns, missing } = mixFunctions(
+    [{ iid: 1, fid: 10, label: '' }, { iid: 2, fid: 20, label: 'Lagret ute' }, { iid: 1, fid: 11, label: '' }, { iid: 1, fid: 99, label: '' }, { iid: 3, fid: 1, label: '' }, { iid: 4, fid: 1, label: '' }],
+    { rawOf: (i) => raw[i] || null, state: (i) => (i === 3 ? 'access' : i === 4 ? 'loading' : 'ok'), nameOf: (i) => `I${i}`, nameOfFn: (f) => f.meta.name },
+  );
+  assert.deepEqual(fns.map((f) => f.meta.topic_read), ['@1/obj/t', '@2/obj/t']);
+  assert.deepEqual(fns.map((f) => f.meta['dashboard.nickname']), ['I1 · Temperatur', 'Lagret ute']);
+  assert.equal(fns[0].__fn, raw[1].functions[0]);
+  assert.deepEqual(missing.map((m) => m.reason), ['gone', 'gone', 'access', 'loading']);
+  assert.deepEqual(parseMixedTopic(mixedTopic(12, 'a/b')), { iid: 12, topic: 'a/b' });
+  assert.equal(parseMixedTopic('a/b'), null);
+  assert.deepEqual([...topicsByInstallation(['@1/a', '@2/a', '@1/b', 'c'])], [[1, ['a', 'b']], [2, ['a']]]);
+});
+
+test('history from several installations', () => {
+  const aggr = { method: 'avg', interval: '10m', seconds: 600, band: false };
+  const h = mergeHistory([
+    { iid: 1, res: { byTopic: new Map([['obj/t', [{ ts: 1, value: 2 }]]]), aggr, capped: false, truncatedFrom: null, total: 1 } },
+    { iid: 2, res: { byTopic: new Map([['obj/t', [{ ts: 1, value: 5 }]]]), aggr, capped: true, truncatedFrom: null, total: 3 } },
+    { iid: 3, error: new Error('403') },
+  ]);
+  assert.deepEqual([...h.byTopic.keys()], ['@1/obj/t', '@2/obj/t']);
+  assert.equal(h.aggr.seconds, 600);
+  assert.equal(h.capped, true);
+  assert.equal(h.total, 4);
+  assert.equal(h.failed, 1);
+  assert.throws(() => mergeHistory([{ iid: 1, error: new Error('nej') }]), /nej/);
+});
+
+test('the same function in other installations', () => {
+  const name = (f) => f.meta?.name;
+  const fn = { meta: { name: 'Ute temperatur' } };
+  const lists = [
+    { iid: 1, functions: [{ id: 1, meta: { name: 'ute  Temperatur', topic_read: 'a' } }] },
+    { iid: 2, functions: [{ id: 2, meta: { name: 'Ute temperatur' } }, { id: 3, meta: { name: 'Ute temperatur', topic_read: 'b' } }] },
+    { iid: 3, functions: [{ id: 4, meta: { name: 'Inne', topic_read: 'c' } }] },
+  ];
+  assert.deepEqual(sameNamed(fn, lists, name), [{ iid: 1, fid: 1 }, { iid: 2, fid: 3 }]);
+});
