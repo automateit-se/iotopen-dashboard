@@ -110,7 +110,7 @@ function signal(iid, topic, gen) {
 // Kontoret – partly configured already, so the demo shows widgets right away
 {
   const iid = 1001;
-  const t = dev(iid, 'thermostat', 'Termostat vardagsrum', { [`dashboard.widget`]: 'card', 'dashboard.icon': 'home' });
+  const t = dev(iid, 'thermostat', 'Termostat vardagsrum', { [`dashboard.widget`]: 'card', 'dashboard.icon': 'home', room: 'Vardagsrum', floor: 'plan1' });
   const temp = fn(iid, t, 'temperature', 'Temperatur', 'obj/zwave/12/temp', { format: '%.1f °C', 'dashboard.widget': 'chart', 'dashboard.color': '#ea580c', 'dashboard.icon': 'thermometer', 'dashboard.chart': 'Temperaturer', 'dashboard.limits': '-w<20,>22 -c<19,>23' });
   fn(iid, t, 'humidity', 'Luftfuktighet', 'obj/zwave/12/humidity', { format: '%d %%', 'dashboard.widget': 'gauge', 'dashboard.icon': 'droplet', 'dashboard.color': '#2563eb' });
   fn(iid, t, 'setpoint', 'Börvärde', 'obj/zwave/12/setpoint', { format: '%.1f °C', topic_write: 'set/obj/zwave/12/setpoint' });
@@ -157,7 +157,7 @@ function signal(iid, topic, gen) {
   const gate = dev(iid, 'gate', 'Garageport');
   fn(iid, gate, 'switch', 'Garageport', 'obj/zwave/60/state', { topic_write: 'set/obj/zwave/60/state', state_on: '1', state_off: '0', text_on: 'Öppen', text_off: 'Stängd', 'dashboard.widget': 'switch', 'dashboard.icon': 'door', 'mock.delay': '6' });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/zwave/60/state', value: 0, msg: '', timestamp: now() - 3600 });
-  const valve = dev(iid, 'radiator_valve', 'Radiatorventil kontor');
+  const valve = dev(iid, 'radiator_valve', 'Radiatorventil kontor', { room: 'Konferensrum', floor: 'plan3' });
   fn(iid, valve, 'temperature', 'Börvärde kontor', 'obj/lora/a1b2c3d4/target_temperature', { format: '%.1f °C', topic_write: 'set/obj/lora/a1b2c3d4/target_temperature', 'dashboard.widget': 'number', 'dashboard.icon': 'thermometer', 'dashboard.pending': '8', 'mock.ignore': '1' });
   setStatus({ client_id: 5001, installation_id: iid, topic: 'obj/lora/a1b2c3d4/target_temperature', value: 21, msg: '', timestamp: now() - 600 });
   // the installation's mode from the Mode edge app (a function without a device)
@@ -253,7 +253,7 @@ function signal(iid, topic, gen) {
     [`${rp}/playing`, 0, 'P1 – Morgonpasset'], [`${rp}/volume`, 20, ''], [`${rp}/state`, 0, ''],
   ]) setStatus({ client_id: 5001, installation_id: iid, topic, value, msg, timestamp: now() - 120 });
   // a thermostat mirrored from Home Assistant: current, target (setpoint), mode and action on one device
-  const hall = dev(iid, 'climate', 'Termostat hall', { 'dashboard.widget': 'thermostat' });
+  const hall = dev(iid, 'climate', 'Termostat hall', { 'dashboard.widget': 'thermostat', room: 'Hall', floor: 'plan1' });
   const tp = 'obj/ha/climate/hall';
   fn(iid, hall, 'temperature', 'Termostat hall Temperatur', `${tp}/current`, { format: '%.1f °C', unit: '°C', 'ha.part': 'current' });
   fn(iid, hall, 'setpoint', 'Termostat hall Börvärde', `${tp}/target`, { topic_write: `set/${tp}/target`, format: '%.1f °C', unit: '°C', min: '5', max: '30', step: '0.5', 'ha.part': 'target' });
@@ -290,7 +290,7 @@ function signal(iid, topic, gen) {
 // Lagret – nothing configured: shows the empty state and the "add widget" flow
 {
   const iid = 1002;
-  const s = dev(iid, 'sensor', 'Klimatgivare lager');
+  const s = dev(iid, 'sensor', 'Klimatgivare lager', { room: 'Konferensrum', floor: 'plan3' });
   fn(iid, s, 'temperature', 'Temperatur lager', 'obj/lager/1/temp', { format: '%.1f °C' });
   fn(iid, s, 'humidity', 'Fukt lager', 'obj/lager/1/humidity', { format: '%d %%' });
   const port = dev(iid, 'door_sensor', 'Lastport');

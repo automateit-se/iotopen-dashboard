@@ -58,7 +58,7 @@ test('summary and moving', () => {
   assert.deepEqual(moveEntry(e, 'a', -1), { a: 0, b: 1, c: 2 });
 });
 
-import { isCustomKey, nextCustomKey, itemsOf, mixFunctions, mixedTopic, parseMixedTopic, topicsByInstallation, mergeHistory, sameNamed } from '../src/lib/global.js';
+import { isCustomKey, nextCustomKey, itemsOf, mixFunctions, mixedTopic, parseMixedTopic, topicsByInstallation, mergeHistory, parseQuery, matchFunction } from '../src/lib/global.js';
 
 test('widgets of its own: keys, items and needed installations', () => {
   assert.equal(isCustomKey('x:3'), true);
@@ -108,13 +108,19 @@ test('history from several installations', () => {
   assert.throws(() => mergeHistory([{ iid: 1, error: new Error('nej') }]), /nej/);
 });
 
-test('the same function in other installations', () => {
-  const name = (f) => f.meta?.name;
-  const fn = { meta: { name: 'Ute temperatur' } };
-  const lists = [
-    { iid: 1, functions: [{ id: 1, meta: { name: 'ute  Temperatur', topic_read: 'a' } }] },
-    { iid: 2, functions: [{ id: 2, meta: { name: 'Ute temperatur' } }, { id: 3, meta: { name: 'Ute temperatur', topic_read: 'b' } }] },
-    { iid: 3, functions: [{ id: 4, meta: { name: 'Inne', topic_read: 'c' } }] },
-  ];
-  assert.deepEqual(sameNamed(fn, lists, name), [{ iid: 1, fid: 1 }, { iid: 2, fid: 3 }]);
+test('searching functions by name, type, device and metadata', () => {
+  const dev = { meta: { name: 'Givare 3', room: 'Konferensrum', floor: 'plan3' } };
+  const f = { type: 'temperature', meta: { name: 'Temperatur', topic_read: 'obj/kök/temp', zone: 'Väst' } };
+  const names = { fn: 'Temperatur', dev: 'Givare 3' };
+  const m = (q) => matchFunction(f, dev, parseQuery(q), names);
+  assert.deepEqual(parseQuery(' room=Kök  temp '), [{ key: 'room', value: 'kök' }, { key: null, value: 'temp' }]);
+  assert.deepEqual(m('konferens'), { ok: true, hits: ['room: Konferensrum'] });
+  assert.equal(m('floor=plan3 temperature').ok, true);
+  assert.equal(m('floor=plan4').ok, false);
+  assert.equal(m('room=').ok, true);
+  assert.equal(m('kitchen=').ok, false);
+  assert.equal(m('givare').ok, true);
+  assert.equal(m('kök').ok, false); // topics are not metadata to search
+  assert.deepEqual(m('väst plan3').hits, ['zone: Väst', 'floor: plan3']);
+  assert.equal(m('').ok, true);
 });

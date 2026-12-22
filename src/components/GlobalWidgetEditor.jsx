@@ -4,7 +4,7 @@ import { Icon, ICON_NAMES } from './icons.jsx';
 import { ColorPicker } from './ColorPicker.jsx';
 import { lynx } from '../api/lynx.js';
 import { WIDTH_OPTIONS, heightOptions, fnName, devName } from '../lib/dashboard.js';
-import { CUSTOM_TYPES, customType, itemsOf, sameNamed } from '../lib/global.js';
+import { CUSTOM_TYPES, MAX_SOURCES, customType, itemsOf, parseQuery, matchFunction } from '../lib/global.js';
 
 const hasTopic = (f) => !!String(f?.meta?.topic_read || '').trim();
 
@@ -27,6 +27,7 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
   const [items, setItems] = useState(() => itemsOf(l));
   const [iid, setIid] = useState(() => String(itemsOf(l)[0]?.iid || sources[0]?.id || installations[0]?.id || ''));
   const [q, setQ] = useState('');
+  const [scope, setScope] = useState('one'); // where the picker searches: 'one' installation, 'sources' or 'all'
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -76,40 +77,44 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
       return next;
     });
 
-  // the same function (by name) in every source
-  const [sameBusy, setSameBusy] = useState(false);
-  const addSame = async (fn) => {
-    setSameBusy(true);
-    setError('');
-    const lists = await Promise.all(sources.map((s) => load(s.id).then((r) => ({ iid: s.id, functions: r.functions }), () => ({ iid: s.id, functions: [] }))));
-    const found = sameNamed(fn, lists, fnName);
-    setItems((cur) => [...cur, ...found.filter((x) => !cur.some((c) => c.iid === x.iid && c.fid === x.fid)).map((x) => ({ ...x, label: '' }))]);
-    setSameBusy(false);
-  };
+  const addMany = (list) => setItems((cur) => [...cur, ...list.filter((x) => !cur.some((c) => c.iid === x.iid && c.fid === x.fid)).map((x) => ({ ...x, label: '' }))]);
 
-  const pickRaw = iid ? rawOf(Number(iid)) : null;
-  const pickErr = iid && cache.current.get(Number(iid))?.error;
-  const groups = useMemo(() => {
-    if (!pickRaw) return [];
-    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const match = (f, d) => {
-      const text = `${fnName(f)} ${f.type || ''} ${d ? devName(d) : ''}`.toLowerCase();
-      return words.every((x) => text.includes(x));
-    };
-    const fns = (pickRaw.functions || []).filter(hasTopic);
+  // the installations the picker searches in, at most MAX_SOURCES at a time
+  const scopeAll = scope === 'one' ? [Number(iid)].filter(Boolean) : (scope === 'sources' ? sources : installations).map((i) => i.id);
+  const searchIds = scopeAll.slice(0, MAX_SOURCES);
+  const idsKey = searchIds.join(',');
+  useEffect(() => {
+    for (const id of searchIds) load(id).catch(() => {});
+  }, [idsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const terms = parseQuery(q);
+  const multi = scope !== 'one';
+  /** Per installation: its matching functions per device, each with the metadata that matched. */
+  const results = searchIds.map((id) => {
+    const raw = rawOf(id);
+    const err = cache.current.get(id)?.error;
+    if (err) return { id, error: err };
+    if (!raw) return { id, loading: true };
     const byDev = new Map();
-    for (const f of fns) {
-      const d = (pickRaw.devices || []).find((x) => String(x.id) === String(f.meta?.device_id)) || null;
-      if (!match(f, d)) continue;
+    let count = 0;
+    for (const f of (raw.functions || []).filter(hasTopic)) {
+      const d = (raw.devices || []).find((x) => String(x.id) === String(f.meta?.device_id)) || null;
+      const m = matchFunction(f, d, terms, { fn: fnName(f), dev: d ? devName(d) : '' });
+      if (!m.ok) continue;
       const k = d ? d.id : 0;
       if (!byDev.has(k)) byDev.set(k, { dev: d, fns: [] });
-      byDev.get(k).fns.push(f);
+      byDev.get(k).fns.push({ f, hits: m.hits });
+      count += 1;
     }
-    const list = [...byDev.values()];
-    for (const g of list) g.fns.sort((a, b) => fnName(a).localeCompare(fnName(b), 'sv'));
-    list.sort((a, b) => (a.dev ? devName(a.dev) : '\uffff').localeCompare(b.dev ? devName(b.dev) : '\uffff', 'sv'));
-    return list;
-  }, [pickRaw, q]);
+    const groups = [...byDev.values()];
+    for (const g of groups) g.fns.sort((x, y) => fnName(x.f).localeCompare(fnName(y.f), 'sv'));
+    groups.sort((x, y) => (x.dev ? devName(x.dev) : '\uffff').localeCompare(y.dev ? devName(y.dev) : '\uffff', 'sv'));
+    return { id, groups, count };
+  });
+  const showList = !multi || terms.length > 0;
+  const allHits = showList ? results.flatMap((r) => (r.groups || []).flatMap((g) => g.fns.map(({ f }) => ({ iid: r.id, fid: Number(f.id) })))) : [];
+  const newHits = allHits.filter((x) => !has(x.iid, x.fid));
+  const loadingCount = results.filter((r) => r.loading).length;
 
   const changeType = (next) => {
     const nt = customType(next);
@@ -167,7 +172,8 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
         </>
       }>
       <p className="muted small">Välj funktioner från en eller flera installationer. Widgeten sparas i den globala dashboardens layoutfil. Inget skrivs till installationerna eller funktionerna.</p>
-      <Field label="Typ" help={t.help}>
+      <div className="field">
+        <span>Typ</span>
         <div className="seg">
           {CUSTOM_TYPES.map((x) => (
             <button key={x.id} type="button" className={type === x.id ? 'on' : ''} onClick={() => changeType(x.id)}>
@@ -175,7 +181,8 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
             </button>
           ))}
         </div>
-      </Field>
+        <small className="muted">{t.help}</small>
+      </div>
       <Field label="Namn" help={t.single ? 'Tomt = funktionens namn' : 'Tomt = typens namn'}>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t.single && items[0] && fnOf(items[0]) ? fnName(fnOf(items[0])) : t.label} />
       </Field>
@@ -215,70 +222,121 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
       </div>
 
       <div className="g-picker">
+        <div className="field">
+          <span>Sök i</span>
+          <div className="seg">
+            <button type="button" className={scope === 'one' ? 'on' : ''} onClick={() => setScope('one')}>
+              En installation
+            </button>
+            {sources.length > 0 && (
+              <button type="button" className={scope === 'sources' ? 'on' : ''} onClick={() => setScope('sources')}>
+                Alla källor ({sources.length})
+              </button>
+            )}
+            <button type="button" className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>
+              Alla installationer ({installations.length})
+            </button>
+          </div>
+        </div>
         <div className="row gap wrap">
-          <Field label="Installation">
-            <select value={iid} onChange={(e) => (setIid(e.target.value), setQ(''))}>
-              {sources.length > 0 && (
-                <optgroup label="Källor">
-                  {sources.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name || `Installation ${s.id}`}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {others.length > 0 && (
-                <optgroup label={sources.length ? 'Övriga installationer' : 'Installationer'}>
-                  {others.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name || `Installation ${s.id}`}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </Field>
-          <Field label="Sök">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Funktion, typ eller enhet" />
+          {!multi && (
+            <Field label="Installation">
+              <select value={iid} onChange={(e) => setIid(e.target.value)}>
+                {sources.length > 0 && (
+                  <optgroup label="Källor">
+                    {sources.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name || `Installation ${s.id}`}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {others.length > 0 && (
+                  <optgroup label={sources.length ? 'Övriga installationer' : 'Installationer'}>
+                    {others.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name || `Installation ${s.id}`}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </Field>
+          )}
+          <Field label="Sök" help="Namn, typ, enhet eller metadata, t.ex. konferensrum. Exakt nyckel: room=kök, floor=plan3. Flera ord = alla måste stämma.">
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={multi ? 'T.ex. konferensrum eller floor=plan3' : 'Funktion, typ, enhet eller metadata'} />
           </Field>
         </div>
-        {pickErr ? (
-          <div className="error-box">{pickErr.status === 401 || pickErr.status === 403 ? 'Ingen åtkomst till installationen.' : errText(pickErr)}</div>
-        ) : !pickRaw ? (
-          <p className="muted small">Hämtar enheter och funktioner…</p>
-        ) : !groups.length ? (
-          <p className="muted small">{q ? 'Inga funktioner matchar.' : 'Installationen har inga funktioner med topic_read.'}</p>
+        {scopeAll.length > MAX_SOURCES && <div className="warn-box small">Söker i de första {MAX_SOURCES} av {scopeAll.length} installationer.</div>}
+        {multi && loadingCount > 0 && <p className="muted small">Hämtar enheter och funktioner från {loadingCount} {loadingCount === 1 ? 'installation' : 'installationer'}…</p>}
+        {!showList ? (
+          <p className="muted small">Skriv något att söka efter i {scope === 'sources' ? 'källorna' : 'alla installationer'}.</p>
         ) : (
-          <div className="g-tree">
-            {groups.map((g) => (
-              <details key={g.dev?.id || 0} open={!!q || groups.length <= 3}>
-                <summary>
-                  {g.dev ? devName(g.dev) : 'Utan enhet'} <span className="muted small">({g.fns.length})</span>
-                </summary>
-                <ul>
-                  {g.fns.map((f) => {
-                    const id = Number(iid);
-                    const picked = has(id, Number(f.id));
-                    return (
-                      <li key={f.id} className="row gap">
-                        <span className="grow">
-                          {fnName(f)} <span className="muted small">{f.type}</span>
-                        </span>
-                        {!t.single && sources.length > 1 && (
-                          <button type="button" className="btn small" disabled={sameBusy} onClick={() => addSame(f)} title="Lägg till funktionen med samma namn från alla källor">
-                            Alla källor
-                          </button>
-                        )}
-                        <button type="button" className="btn small" disabled={picked} onClick={() => add(id, Number(f.id))}>
-                          {picked ? 'Vald' : t.single ? 'Välj' : 'Lägg till'}
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </details>
-            ))}
-          </div>
+          <>
+            {!t.single && newHits.length > 1 && (
+              <div className="row gap g-add-all">
+                <span className="grow small muted">
+                  {allHits.length} träffar{multi ? ` i ${results.filter((r) => r.count).length} installationer` : ''}
+                </span>
+                <button type="button" className="btn small" onClick={() => addMany(newHits)}>
+                  Lägg till alla träffar ({newHits.length})
+                </button>
+              </div>
+            )}
+            <div className="g-tree">
+              {results.map((r) => {
+                if (!multi && r.error) return <div key={r.id} className="error-box">{r.error.status === 401 || r.error.status === 403 ? 'Ingen åtkomst till installationen.' : errText(r.error)}</div>;
+                if (!multi && r.loading) return <p key={r.id} className="muted small">Hämtar enheter och funktioner…</p>;
+                if (!multi && !r.count) return <p key={r.id} className="muted small">{q ? 'Inga funktioner matchar.' : 'Installationen har inga funktioner med topic_read.'}</p>;
+                if (multi && !r.count) return null;
+                const tree = r.groups.map((g) => (
+                  <details key={g.dev?.id || 0} open={!!q || r.groups.length <= 3}>
+                    <summary>
+                      {g.dev ? devName(g.dev) : 'Utan enhet'} <span className="muted small">({g.fns.length})</span>
+                    </summary>
+                    <ul>
+                      {g.fns.map(({ f, hits }) => {
+                        const picked = has(r.id, Number(f.id));
+                        return (
+                          <li key={f.id} className="row gap">
+                            <span className="grow">
+                              {fnName(f)} <span className="muted small">{f.type}</span>
+                              {hits.length > 0 && (
+                                <span className="g-hits">
+                                  {hits.map((x) => (
+                                    <span key={x} className="g-hit small">
+                                      {x}
+                                    </span>
+                                  ))}
+                                </span>
+                              )}
+                            </span>
+                            <button type="button" className="btn small" disabled={picked} onClick={() => add(r.id, Number(f.id))}>
+                              {picked ? 'Vald' : t.single ? 'Välj' : 'Lägg till'}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </details>
+                ));
+                return multi ? (
+                  <section key={r.id} className="g-tree-inst">
+                    <h4>
+                      {nameOf(r.id)} <span className="muted small">({r.count})</span>
+                    </h4>
+                    {tree}
+                  </section>
+                ) : (
+                  <div key={r.id} className="g-tree-one">
+                    {tree}
+                  </div>
+                );
+              })}
+              {multi && !loadingCount && !allHits.length && <p className="muted small">Inga funktioner matchar.</p>}
+              {multi && results.some((r) => r.error) && <p className="muted small">Ingen åtkomst till {results.filter((r) => r.error).map((r) => nameOf(r.id)).join(', ')}.</p>}
+            </div>
+          </>
         )}
       </div>
 
