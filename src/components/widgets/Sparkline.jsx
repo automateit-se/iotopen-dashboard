@@ -112,6 +112,8 @@ export function Sparkline({ fn, ctx, iid, hours = 24, stats = true, axes = false
   const st = useMemo(() => (data ? sparkStats(data.points, from, now, data.lows, data.highs) : null), [data, from, now]);
 
   if (err) return <div className="spark muted small">{err}</div>;
+  // read, but nothing logged in the window: say so instead of an empty field
+  if (data && points.length < 2) return <div className="spark spark-empty muted small">Ingen historik</div>;
   return (
     <div className="spark">
       {axis ? (

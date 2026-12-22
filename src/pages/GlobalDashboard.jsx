@@ -6,12 +6,13 @@ import { InstallationSettings } from '../components/InstallationSettings.jsx';
 import { GlobalSources } from '../components/GlobalSources.jsx';
 import { GlobalAdd } from '../components/GlobalAdd.jsx';
 import { GlobalWidgetEditor } from '../components/GlobalWidgetEditor.jsx';
+import { GlobalSize } from '../components/GlobalSize.jsx';
 import { useMixedCtx, MissingNote, customWidget, componentFor, silentOf } from '../components/GlobalWidget.jsx';
 import { errText } from '../components/Modal.jsx';
 import { Icon } from '../components/icons.jsx';
 import { worstStatus, staleOf, staleDevice, statusOf } from '../lib/status.js';
 import { isBridgeStatus, sinceText, widgetEdgeStale } from '../lib/edge.js';
-import { INST_META, WIDTH_OPTIONS, applyTheme, isAdmin, widgetFunctions } from '../lib/dashboard.js';
+import { INST_META, applyTheme, isAdmin, widgetFunctions } from '../lib/dashboard.js';
 import { rememberOpened } from '../lib/instPrefs.js';
 import { copyName } from '../lib/widgetCopy.js';
 import { OVERVIEW_KEY, MAX_SOURCES, isGlobal, globalOf, sourcesOf, globalEntries, neededSources, summaryOf, moveEntry, globalKey, customType, nextCustomKey } from '../lib/global.js';
@@ -145,7 +146,9 @@ function CustomTile({ entry, ctxs, version, state, nameOf, cols, editing, contro
   const st = stale ? null : worstStatus(fns.filter((f) => !staleOf(f, ctx.raw)).map((f) => [f, ctx.valueOf(f)?.value]));
   const h = Number(w.layout.h) || 1;
   const span = Number(w.layout.w) || 2;
-  const where = t.single && entry.items[0] ? nameOf(entry.items[0].iid) : '';
+  // one installation: its name under the title (the rows then leave it out)
+  const insts = [...new Set(entry.items.map((i) => i.iid))];
+  const where = insts.length === 1 ? nameOf(insts[0]) : '';
   let body;
   if (!entry.items.length) body = <div className="muted small">Inga funktioner valda. Ändra widgeten i redigeringsläget.</div>;
   else if (!fns.length) body = <div className="muted small">{loading ? 'Hämtar…' : <MissingNote missing={missing} nameOf={nameOf} />}</div>;
@@ -246,7 +249,14 @@ export default function GlobalDashboard({ iid, onMode }) {
       delete widgets[key];
       return { ...cur, widgets };
     });
-  const setWidth = (key, w) => edit((cur) => ({ ...cur, widgets: { ...cur.widgets, [key]: { ...(cur.widgets?.[key] || {}), w } } }));
+  // size of the overview or of a copied widget (empty = the source's or the default)
+  const setSize = (key, { w, h }) =>
+    updateLayout((cur) => {
+      const next = { ...(cur.widgets?.[key] || {}), w, h };
+      if (w === undefined) delete next.w;
+      if (h === undefined) delete next.h;
+      return { ...cur, widgets: { ...cur.widgets, [key]: next } };
+    });
   const add = (key, l) =>
     edit((cur) => {
       const max = Math.max(-1, ...Object.values(cur.widgets || {}).map((v) => Number(v?.order) || 0));
@@ -289,14 +299,6 @@ export default function GlobalDashboard({ iid, onMode }) {
     const i = entries.findIndex((x) => x.key === e.key);
     return (
       <span className="g-controls">
-        <select value={String(e.layout.w ?? '')} onChange={(ev) => setWidth(e.key, ev.target.value ? Number(ev.target.value) : undefined)} aria-label="Bredd" title="Bredd">
-          <option value="">{e.items ? 'Standard' : 'Som källan'}</option>
-          {WIDTH_OPTIONS.map(([n, l]) => (
-            <option key={n} value={n}>
-              {l}
-            </option>
-          ))}
-        </select>
         <button type="button" className="icon-btn" disabled={i === 0} onClick={() => setOrders(moveEntry(entries, e.key, -1))} aria-label="Flytta tidigare" title="Flytta tidigare">
           <Icon name="back" size={16} />
         </button>
@@ -307,15 +309,13 @@ export default function GlobalDashboard({ iid, onMode }) {
           <Icon name="close" size={16} />
         </button>
         {e.items && (
-          <>
-            <button type="button" className="icon-btn" onClick={() => copyCustom(e)} aria-label={`Kopiera ${e.layout.name || 'widgeten'}`} title="Kopiera">
-              <Icon name="copy" size={16} />
-            </button>
-            <button type="button" className="icon-btn" onClick={() => setDialog({ edit: e })} aria-label={`Redigera ${e.layout.name || 'widgeten'}`} title="Redigera">
-              <Icon name="settings" size={16} />
-            </button>
-          </>
+          <button type="button" className="icon-btn" onClick={() => copyCustom(e)} aria-label={`Kopiera ${e.layout.name || 'widgeten'}`} title="Kopiera">
+            <Icon name="copy" size={16} />
+          </button>
         )}
+        <button type="button" className="icon-btn" onClick={() => setDialog(e.items ? { edit: e } : { size: e })} aria-label="Redigera" title={e.items ? 'Redigera' : 'Storlek'}>
+          <Icon name="settings" size={16} />
+        </button>
       </span>
     );
   };
@@ -431,7 +431,21 @@ export default function GlobalDashboard({ iid, onMode }) {
           globalKey={globalKey}
         />
       )}
-      {dialog && typeof dialog === 'object' && (
+      {dialog?.size && (
+        <GlobalSize
+          title={dialog.size.key === OVERVIEW_KEY ? 'Installationsöversikt' : 'Storlek'}
+          layout={dialog.size.layout}
+          sourceName={dialog.size.source ? nameOf(dialog.size.source.iid) : ''}
+          sourceHref={dialog.size.source ? `#/i/${dialog.size.source.iid}` : ''}
+          defaultText={dialog.size.source ? 'Som källan' : 'Standard'}
+          onClose={() => setDialog(null)}
+          onSave={async (size) => {
+            await setSize(dialog.size.key, size);
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog && typeof dialog === 'object' && 'edit' in dialog && (
         <GlobalWidgetEditor
           entry={dialog.edit}
           installations={pickable}

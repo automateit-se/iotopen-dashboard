@@ -1075,7 +1075,6 @@ textarea { resize: vertical; min-height: 80px; }
 .g-compare-name:hover { color: var(--accent); }
 .g-compare-spark { height: 28px; display: flex; min-width: 0; }
 .g-compare-spark .spark { gap: 0; }
-.g-compare-spark .muted.small { display: none; }
 .g-compare-val { font-weight: 700; white-space: nowrap; text-align: right; font-size: 15px; }
 .g-compare li:not(:has(.g-compare-spark)) { grid-template-columns: minmax(0, 1fr) auto; }
 .g-items .g-up svg { transform: rotate(90deg); }
@@ -1087,3 +1086,7 @@ textarea { resize: vertical; min-height: 80px; }
 .g-hits { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: middle; }
 .g-hit { padding: 0 6px; border-radius: 99px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
 .g-add-all { align-items: center; margin-bottom: 6px; }
+.btn.g-picked { background: var(--surface-2); border-color: var(--accent); color: var(--text); font-weight: 600; }
+.g-hit { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spark-empty { flex: 1; display: flex; align-items: center; justify-content: center; }
+.g-compare-spark .spark-empty { justify-content: flex-end; }

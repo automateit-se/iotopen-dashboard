@@ -169,13 +169,15 @@ const bare = (t) => (typeof t === 'string' ? t.replace(/^\d+\//, '') : '');
 /**
  * The functions of a widget of its own, ready for the ordinary widget components: a copy of each function whose
  * topic_read is the mixed topic and whose name is the label (or "Installation · Funktion"), with __iid and __fn (the
- * function itself). rawOf(iid) is the installation's snapshot ({ functions }) or null, state(iid) is 'loading',
+ * function itself; the installation's name only when the widget has functions from more than one). rawOf(iid) is the installation's snapshot ({ functions }) or null, state(iid) is 'loading',
  * 'access' (no access) or 'ok', nameOf(iid) the installation's name. `missing` lists the others with a reason:
  * 'loading', 'access' or 'gone' (the function is no longer there or has no topic_read).
  */
 export function mixFunctions(items, { rawOf, state, nameOf, nameOfFn }) {
   const fns = [];
   const missing = [];
+  // the installation's name is only needed in front when the widget mixes installations
+  const mixed = new Set(items.map((i) => i.iid)).size > 1;
   for (const it of items) {
     const st = state(it.iid);
     if (st !== 'ok') {
@@ -188,7 +190,7 @@ export function mixFunctions(items, { rawOf, state, nameOf, nameOfFn }) {
       missing.push({ ...it, reason: 'gone' });
       continue;
     }
-    const label = it.label || `${nameOf(it.iid)} · ${nameOfFn(f)}`;
+    const label = it.label || (mixed ? `${nameOf(it.iid)} · ${nameOfFn(f)}` : nameOfFn(f));
     fns.push({ ...f, meta: { ...f.meta, topic_read: mixedTopic(it.iid, topic), 'dashboard.nickname': label }, __iid: it.iid, __fn: f });
   }
   return { fns, missing };
@@ -248,7 +250,7 @@ export function parseQuery(text) {
 
 /**
  * Whether a function matches a search (parseQuery): { ok, hits } where hits are the metadata that matched, as
- * "key: value" (function's first, at most 3), so the picker can show why. names = { fn, dev } (display names).
+ * "key: value" (function's first, at most 2, none that only repeats the name or type), so the picker can show why. names = { fn, dev } (display names).
  */
 export function matchFunction(f, dev, terms, names = {}) {
   const metas = [f?.meta || {}, dev?.meta || {}];
@@ -264,12 +266,17 @@ export function matchFunction(f, dev, terms, names = {}) {
         const val = String(v ?? '');
         if (t.key !== null ? k.toLowerCase() === t.key && val.toLowerCase().includes(t.value) : k !== 'topic_read' && k !== 'topic_write' && val.toLowerCase().includes(t.value)) {
           found = true;
-          if (k !== 'name' && k !== 'dashboard.nickname') hit(k, val);
+          // metadata that only repeats the function's name or type says nothing new
+          const low = val.toLowerCase();
+          const repeats = low === String(f?.type || '').toLowerCase() || String(names.fn || '').toLowerCase().includes(low);
+          if (k !== 'name' && k !== 'dashboard.nickname' && !repeats) hit(k, val);
         }
       }
     }
     if (!found && t.key === null) found = [names.fn, f?.type, names.dev].some((x) => String(x || '').toLowerCase().includes(t.value));
     if (!found) return { ok: false, hits: [] };
   }
-  return { ok: true, hits: hits.slice(0, 3) };
+  // own tags (room, floor …) before technical keys with a namespace (ha.entity_id …)
+  const plain = (h) => (h.slice(0, h.indexOf(':')).includes('.') ? 1 : 0);
+  return { ok: true, hits: [...hits].sort((a, b) => plain(a) - plain(b)).slice(0, 2) };
 }
