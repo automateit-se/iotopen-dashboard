@@ -88,6 +88,9 @@ test('mixed functions keep each installation apart', () => {
   assert.deepEqual(fns.map((f) => f.meta['dashboard.nickname']), ['I1 · Temperatur', 'Lagret ute']);
   assert.equal(fns[0].__fn, raw[1].functions[0]);
   assert.deepEqual(missing.map((m) => m.reason), ['gone', 'gone', 'access', 'loading']);
+  // one installation only: no installation name in front
+  const one = mixFunctions([{ iid: 1, fid: 10, label: '' }], { rawOf: (i) => raw[i], state: () => 'ok', nameOf: (i) => `I${i}`, nameOfFn: (f) => f.meta.name });
+  assert.equal(one.fns[0].meta['dashboard.nickname'], 'Temperatur');
   assert.deepEqual(parseMixedTopic(mixedTopic(12, 'a/b')), { iid: 12, topic: 'a/b' });
   assert.equal(parseMixedTopic('a/b'), null);
   assert.deepEqual([...topicsByInstallation(['@1/a', '@2/a', '@1/b', 'c'])], [[1, ['a', 'b']], [2, ['a']]]);
@@ -122,5 +125,7 @@ test('searching functions by name, type, device and metadata', () => {
   assert.equal(m('givare').ok, true);
   assert.equal(m('kök').ok, false); // topics are not metadata to search
   assert.deepEqual(m('väst plan3').hits, ['zone: Väst', 'floor: plan3']);
+  const g = { type: 'temperature', meta: { name: 'Air temperature', 'ha.type': 'temperature', 'ha.device_class': 'Temperature', 'ha.entity_id': 'sensor.air_temperature', a: 'temperature x', b: 'temperature y', c: 'temperature z' } };
+  assert.deepEqual(matchFunction(g, null, parseQuery('temperature'), { fn: 'Air temperature' }).hits, ['a: temperature x', 'b: temperature y']);
   assert.equal(m('').ok, true);
 });

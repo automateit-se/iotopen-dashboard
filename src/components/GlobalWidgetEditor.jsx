@@ -67,6 +67,8 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
     setItems((cur) => (t.single ? [{ iid: id, fid, label: '' }] : [...cur, { iid: id, fid, label: '' }]));
   };
   const removeItem = (i) => setItems((cur) => cur.filter((_, n) => n !== i));
+  const unpick = (id, fid) => setItems((cur) => cur.filter((x) => !(x.iid === id && x.fid === fid)));
+  const removeMany = (list) => setItems((cur) => cur.filter((x) => !list.some((y) => y.iid === x.iid && y.fid === x.fid)));
   const setLabel = (i, v) => setItems((cur) => cur.map((x, n) => (n === i ? { ...x, label: v } : x)));
   const move = (i, step) =>
     setItems((cur) => {
@@ -200,7 +202,7 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
                   <span className="g-item-what small">
                     <strong>{nameOf(it.iid)}</strong> · {f ? fnName(f) : `funktion ${it.fid}`}
                   </span>
-                  {!t.single && <input value={it.label} onChange={(e) => setLabel(i, e.target.value)} placeholder={`${nameOf(it.iid)} · ${f ? fnName(f) : it.fid}`} aria-label="Namn i widgeten" />}
+                  {!t.single && <input value={it.label} onChange={(e) => setLabel(i, e.target.value)} placeholder={new Set(items.map((x) => x.iid)).size > 1 ? `${nameOf(it.iid)} · ${f ? fnName(f) : it.fid}` : f ? fnName(f) : String(it.fid)} aria-label="Namn i widgeten" />}
                   {!t.single && (
                     <>
                       <button type="button" className="icon-btn g-up" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Flytta upp" title="Flytta upp">
@@ -273,14 +275,20 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
           <p className="muted small">Skriv något att söka efter i {scope === 'sources' ? 'källorna' : 'alla installationer'}.</p>
         ) : (
           <>
-            {!t.single && newHits.length > 1 && (
+            {!t.single && allHits.length > 1 && (
               <div className="row gap g-add-all">
                 <span className="grow small muted">
                   {allHits.length} träffar{multi ? ` i ${results.filter((r) => r.count).length} installationer` : ''}
                 </span>
-                <button type="button" className="btn small" onClick={() => addMany(newHits)}>
-                  Lägg till alla träffar ({newHits.length})
-                </button>
+                {newHits.length > 0 ? (
+                  <button type="button" className="btn small" onClick={() => addMany(newHits)}>
+                    Lägg till alla träffar ({newHits.length})
+                  </button>
+                ) : (
+                  <button type="button" className="btn small" onClick={() => removeMany(allHits)}>
+                    Ta bort alla träffar ({allHits.length})
+                  </button>
+                )}
               </div>
             )}
             <div className="g-tree">
@@ -304,15 +312,20 @@ export function GlobalWidgetEditor({ entry, installations, sources, ctxs, onSave
                               {hits.length > 0 && (
                                 <span className="g-hits">
                                   {hits.map((x) => (
-                                    <span key={x} className="g-hit small">
-                                      {x}
+                                    <span key={x} className="g-hit small" title={x}>
+                                      {x.length > 40 ? `${x.slice(0, 39)}…` : x}
                                     </span>
                                   ))}
                                 </span>
                               )}
                             </span>
-                            <button type="button" className="btn small" disabled={picked} onClick={() => add(r.id, Number(f.id))}>
-                              {picked ? 'Vald' : t.single ? 'Välj' : 'Lägg till'}
+                            <button
+                              type="button"
+                              className={`btn small ${picked ? 'g-picked' : ''}`}
+                              aria-pressed={picked}
+                              title={picked ? 'Vald. Klicka för att ta bort den ur widgeten.' : undefined}
+                              onClick={() => (picked ? unpick(r.id, Number(f.id)) : add(r.id, Number(f.id)))}>
+                              {picked ? '✓ Vald' : t.single ? 'Välj' : 'Lägg till'}
                             </button>
                           </li>
                         );
