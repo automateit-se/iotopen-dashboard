@@ -13,6 +13,7 @@ import { worstStatus, staleOf, staleDevice, statusOf } from '../lib/status.js';
 import { isBridgeStatus, sinceText, widgetEdgeStale } from '../lib/edge.js';
 import { INST_META, WIDTH_OPTIONS, applyTheme, isAdmin, widgetFunctions } from '../lib/dashboard.js';
 import { rememberOpened } from '../lib/instPrefs.js';
+import { copyName } from '../lib/widgetCopy.js';
 import { OVERVIEW_KEY, MAX_SOURCES, isGlobal, globalOf, sourcesOf, globalEntries, neededSources, summaryOf, moveEntry, globalKey, customType, nextCustomKey } from '../lib/global.js';
 
 function useColumns() {
@@ -262,15 +263,32 @@ export default function GlobalDashboard({ iid, onMode }) {
       return { ...cur, widgets };
     });
 
+  // a copy of a widget of its own, right after it, then its editor
+  const copyCustom = async (e) => {
+    setSaveError('');
+    try {
+      let made = null;
+      await updateLayout((cur) => {
+        const widgets = { ...(cur.widgets || {}) };
+        const key = nextCustomKey(widgets);
+        const taken = Object.values(widgets).map((v) => String(v?.name || ''));
+        const order = Number(e.layout.order) || 0;
+        // everything after the original moves one step
+        for (const [k, v] of Object.entries(widgets)) if (v && (Number(v.order) || 0) > order) widgets[k] = { ...v, order: (Number(v.order) || 0) + 1 };
+        made = { key, layout: { ...e.layout, name: copyName(e.layout.name || customType(e.layout.type).label, taken), order: order + 1 } };
+        widgets[key] = made.layout;
+        return { ...cur, widgets };
+      });
+      if (made) setDialog({ edit: { ...made, items: e.items, source: null } });
+    } catch (err) {
+      setSaveError(`Kunde inte kopiera widgeten: ${errText(err)}`);
+    }
+  };
+
   const controls = (e) => {
     const i = entries.findIndex((x) => x.key === e.key);
     return (
       <span className="g-controls">
-        {e.items && (
-          <button type="button" className="icon-btn" onClick={() => setDialog({ edit: e })} aria-label="Ändra" title="Ändra widgeten">
-            <Icon name="edit" size={16} />
-          </button>
-        )}
         <select value={String(e.layout.w ?? '')} onChange={(ev) => setWidth(e.key, ev.target.value ? Number(ev.target.value) : undefined)} aria-label="Bredd" title="Bredd">
           <option value="">{e.items ? 'Standard' : 'Som källan'}</option>
           {WIDTH_OPTIONS.map(([n, l]) => (
@@ -288,6 +306,16 @@ export default function GlobalDashboard({ iid, onMode }) {
         <button type="button" className="icon-btn" onClick={() => remove(e.key)} aria-label="Ta bort" title="Ta bort från den globala dashboarden">
           <Icon name="close" size={16} />
         </button>
+        {e.items && (
+          <>
+            <button type="button" className="icon-btn" onClick={() => copyCustom(e)} aria-label={`Kopiera ${e.layout.name || 'widgeten'}`} title="Kopiera">
+              <Icon name="copy" size={16} />
+            </button>
+            <button type="button" className="icon-btn" onClick={() => setDialog({ edit: e })} aria-label={`Redigera ${e.layout.name || 'widgeten'}`} title="Redigera">
+              <Icon name="settings" size={16} />
+            </button>
+          </>
+        )}
       </span>
     );
   };

@@ -1080,3 +1080,10 @@ textarea { resize: vertical; min-height: 80px; }
 .g-compare li:not(:has(.g-compare-spark)) { grid-template-columns: minmax(0, 1fr) auto; }
 .g-items .g-up svg { transform: rotate(90deg); }
 .g-items .g-down svg { transform: rotate(-90deg); }
+.g-tree-one { display: grid; gap: 4px; }
+.g-tree-inst { display: grid; gap: 4px; }
+.g-tree-inst + .g-tree-inst { margin-top: 8px; }
+.g-tree-inst h4 { margin: 4px 0 0; font-size: 14px; }
+.g-hits { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 6px; vertical-align: middle; }
+.g-hit { padding: 0 6px; border-radius: 99px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.g-add-all { align-items: center; margin-bottom: 6px; }

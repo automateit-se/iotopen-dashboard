@@ -231,17 +231,45 @@ export function mergeHistory(parts) {
 }
 
 /**
- * Functions with the same name as fn (case and spaces ignored) in other installations: lists = [{ iid, functions }],
- * name(f) gives a function's name. Only functions with a topic_read; at most one per installation (the first).
+ * A search in the function picker: words that must all match (AND). "key=value" matches a metadata key (exact,
+ * case ignored) whose value contains value, "key=" a key that is there at all; any other word matches the
+ * function's name or type, its device's name, or any metadata value on the function or its device.
  */
-export function sameNamed(fn, lists, name) {
-  const key = (f) => String(name(f) || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const want = key(fn);
-  if (!want) return [];
-  const out = [];
-  for (const { iid, functions } of lists) {
-    const f = (functions || []).find((x) => key(x) === want && bare(x.meta?.topic_read));
-    if (f) out.push({ iid, fid: Number(f.id) });
+export function parseQuery(text) {
+  return String(text ?? '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => {
+      const m = /^([^=]+)=(.*)$/.exec(w);
+      return m ? { key: m[1].toLowerCase(), value: m[2].toLowerCase() } : { key: null, value: w.toLowerCase() };
+    });
+}
+
+/**
+ * Whether a function matches a search (parseQuery): { ok, hits } where hits are the metadata that matched, as
+ * "key: value" (function's first, at most 3), so the picker can show why. names = { fn, dev } (display names).
+ */
+export function matchFunction(f, dev, terms, names = {}) {
+  const metas = [f?.meta || {}, dev?.meta || {}];
+  const hits = [];
+  const hit = (k, v) => {
+    const t = `${k}: ${v}`;
+    if (!hits.includes(t)) hits.push(t);
+  };
+  for (const t of terms) {
+    let found = false;
+    for (const meta of metas) {
+      for (const [k, v] of Object.entries(meta)) {
+        const val = String(v ?? '');
+        if (t.key !== null ? k.toLowerCase() === t.key && val.toLowerCase().includes(t.value) : k !== 'topic_read' && k !== 'topic_write' && val.toLowerCase().includes(t.value)) {
+          found = true;
+          if (k !== 'name' && k !== 'dashboard.nickname') hit(k, val);
+        }
+      }
+    }
+    if (!found && t.key === null) found = [names.fn, f?.type, names.dev].some((x) => String(x || '').toLowerCase().includes(t.value));
+    if (!found) return { ok: false, hits: [] };
   }
-  return out;
+  return { ok: true, hits: hits.slice(0, 3) };
 }
